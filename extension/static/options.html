@@ -28,8 +28,11 @@
     <input id="deviceName" type="text" maxlength="64">
     <details>
       <summary class="muted">Provider without dynamic client registration?</summary>
-      <p class="muted">Create a public OIDC client (no secret, PKCE) with this redirect URL:</p>
+      <p class="muted">Create a public OIDC client (no secret, PKCE, scope <code>openid</code>) with this redirect URL:</p>
       <p><code id="redirect"></code></p>
+      <p class="muted">Providers that only accept native-app redirects (RFC 8252) need the loopback URL instead:</p>
+      <p><code id="loopback"></code></p>
+      <label><input id="useLoopback" type="checkbox"> My client uses the loopback URL</label>
       <label for="clientId">Client ID (leave empty to register automatically)</label>
       <input id="clientId" type="text" spellcheck="false">
     </details>

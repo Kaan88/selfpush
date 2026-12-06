@@ -30,7 +30,9 @@ Then open the extension's settings page:
 2. *Sign in*: the browser asks for access to the login provider, then opens its login page.
    With dynamic client registration nothing else is needed. Otherwise create a public client
    (PKCE, no secret) with the redirect URL shown under "Provider without dynamic client
-   registration?" and enter its client ID.
+   registration?" and enter its client ID. If the provider refuses the extension's https
+   redirect (`invalid_redirect_uri`, e.g. Stalwart), the extension registers the loopback
+   redirect `http://127.0.0.1/selfpush-oauth` and does the login in a normal tab.
 3. Key: *This is my first device* or paste the pairing code of a paired device.
 
 Note: the redirect URL depends on the extension ID. An unpacked Chrome extension gets a random

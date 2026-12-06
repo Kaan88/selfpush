@@ -119,6 +119,9 @@ Install it from the Chrome Web Store or Firefox Add-ons, or build it yourself
    settings page under "Provider without dynamic client registration?", and enter its client ID:
    - Chrome / Edge: `https://<extension-id>.chromiumapp.org/`
    - Firefox: `https://<id>.extensions.allizom.org/`
+   - Providers that only allow native-app redirects: `http://127.0.0.1/selfpush-oauth`
+     (tick "My client uses the loopback URL"). Stalwart's dynamic registration picks this
+     automatically.
 3. **Key:** on your first device, click *This is my first device*. On every other device paste
    (or, on the phone, scan) the pairing code from *Show pairing code* on a paired device.
 
@@ -128,7 +131,22 @@ send it.
 
 ## 9. Android app
 
-*Coming soon.* Redirect URI: `selfpush://oauth`.
+Build it from `android/` (see `android/README.md`) or install it from F-Droid once it is listed.
+
+1. In your login provider, if it does not support dynamic client registration, create a public
+   client (no secret, PKCE) with the redirect URI `io.github.kaan88.selfpush:/oauth`, and enter its client ID under
+   **Advanced** on the app's sign-in screen. With dynamic registration nothing needs to be set up.
+2. Open the app, enter your relay URL (or scan the pairing code shown by a browser that is
+   already set up), and sign in.
+3. Encryption key: on your first device choose **create a new key**; on every other device scan
+   the pairing code. The phone shows its own pairing code under **Settings → Show pairing code**,
+   so you can pair a browser from it.
+4. Wake-ups: on phones with Google Play services, pushes arrive through Google's push service
+   using the relay's VAPID key, with no Firebase project and no Google library in the app. Google
+   only sees an encrypted message ID. Without Play services, install a UnifiedPush distributor
+   (for example ntfy) or turn on **Direct connection** in the app's settings.
+
+Received notes and links are copied to the clipboard; files are saved to `Downloads/selfpush`.
 
 ## Updating
 

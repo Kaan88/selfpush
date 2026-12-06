@@ -41,6 +41,10 @@ Productivity (Chrome: "Workflow & Planning"; Firefox: "Other" / "Tabs")
   clicked, and turns a decrypted file into a download (offscreen document, Chrome only).
 - Optional host permission (https://*/*): requested at setup only for the user's own relay and
   login provider addresses, which the user types in.
+- Optional host permission (http://127.0.0.1/*): only for login providers that refuse
+  extension redirect URLs (RFC 8252 native-app rules). The login then runs in a normal tab that
+  is redirected to http://127.0.0.1/selfpush-oauth; this permission lets the extension read that
+  tab's URL to pick up the login code and close the tab. Nothing is sent to 127.0.0.1.
 
 ## Single purpose (Chrome)
 Send and receive end-to-end encrypted notes, links and files between the user's own devices via

@@ -20,7 +20,7 @@ function manifest(target) {
     action: { default_title: "selfpush", default_popup: "popup.html", default_icon: { 16: "icons/icon-16.png", 32: "icons/icon-32.png" } },
     options_ui: { page: "options.html", open_in_tab: true },
     permissions: ["storage", "notifications", "contextMenus", "downloads", "identity", "alarms", "clipboardWrite"],
-    optional_host_permissions: ["https://*/*"],
+    optional_host_permissions: ["https://*/*", "http://127.0.0.1/*"],
     content_security_policy: { extension_pages: "script-src 'self'; object-src 'self'" },
   };
   if (target === "chrome") {

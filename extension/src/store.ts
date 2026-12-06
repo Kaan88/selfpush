@@ -7,12 +7,18 @@ export interface Settings {
   token?: string;           // device token
   deviceId?: string;
   key?: string;             // base64 (standard) 32-byte AES key
-  clientIds?: Record<string, string>; // issuer -> dynamically registered client_id
+  clients?: Record<string, OidcClient>; // issuer -> dynamically registered client
   manualClientId?: string;  // user-entered fallback
+  manualLoopback?: boolean; // the manual client uses the loopback redirect
   lastCreated?: number;     // newest push.created seen
   wrongKeyNotified?: boolean;
   signedOutReason?: string;
 }
+
+/** "identity": identity.launchWebAuthFlow with getRedirectURL();
+ *  "loopback": RFC 8252 loopback redirect, login in a normal tab (providers that refuse https redirects). */
+export type RedirectMode = "identity" | "loopback";
+export interface OidcClient { id: string; mode: RedirectMode }
 
 export interface Push {
   id: string;

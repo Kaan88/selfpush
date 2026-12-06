@@ -1,7 +1,7 @@
 import qrcode from "qrcode-generator";
 import { Api, fetchConfig, normalizeRelay, registerDevice } from "./api.ts";
 import { b64decode, b64encode, generateKeyBytes, pairingUri, parsePairingUri } from "./crypto.ts";
-import { discover, login, originsOf, redirectUrl } from "./oidc.ts";
+import { discover, login, LOOPBACK_ORIGIN, LOOPBACK_REDIRECT, mayNeedLoopback, originsOf, redirectUrl } from "./oidc.ts";
 import { defaultDeviceName, ext } from "./platform.ts";
 import type { Msg } from "./push.ts";
 import { clearCredentials, getSettings, updateSettings } from "./store.ts";
@@ -32,7 +32,9 @@ async function render() {
   const s = await getSettings();
   $<HTMLInputElement>("relay").value ||= s.relay ?? "";
   $("redirect").textContent = redirectUrl();
+  $("loopback").textContent = LOOPBACK_REDIRECT;
   $<HTMLInputElement>("clientId").value = s.manualClientId ?? "";
+  $<HTMLInputElement>("useLoopback").checked = !!s.manualLoopback;
   $<HTMLInputElement>("deviceName").value ||= defaultDeviceName();
   if (s.issuer && $("issuer").textContent !== s.issuer) {
     $("issuer").textContent = s.issuer;
@@ -83,8 +85,10 @@ $<HTMLButtonElement>("connect").onclick = (ev) => {
 // login section is shown, so the click handler can request all of them synchronously:
 // permissions.request() needs the click's user gesture.
 let loginOrigins: string[] = [];
+let autoLoopback = true; // may dynamic registration end up with the loopback redirect?
 async function prepareLogin(issuer: string) {
   loginOrigins = originsOf(issuer);
+  autoLoopback = await mayNeedLoopback(issuer);
   try {
     const d = await discover(issuer);
     loginOrigins = originsOf(issuer, d.authorization_endpoint, d.token_endpoint, d.registration_endpoint);
@@ -92,11 +96,14 @@ async function prepareLogin(issuer: string) {
 }
 
 $<HTMLButtonElement>("login").onclick = (ev) => {
-  const perm = requestOrigins(loginOrigins);
+  // Loopback logins read the redirect URL from a normal tab: needs http://127.0.0.1/* access.
+  const manualId = $<HTMLInputElement>("clientId").value.trim();
+  const loop = manualId ? $<HTMLInputElement>("useLoopback").checked : autoLoopback;
+  const perm = requestOrigins(loop ? [...loginOrigins, LOOPBACK_ORIGIN] : loginOrigins);
   void guarded(ev.currentTarget as HTMLButtonElement, "loginInfo", async () => {
     if (!(await perm)) throw new Error("Permission to access the login provider was denied.");
     const manual = $<HTMLInputElement>("clientId").value.trim();
-    await updateSettings({ manualClientId: manual || undefined });
+    await updateSettings({ manualClientId: manual || undefined, manualLoopback: $<HTMLInputElement>("useLoopback").checked || undefined });
     const s = await getSettings();
     info("loginInfo", "Opening login window…");
     const d = await discover(s.issuer!);

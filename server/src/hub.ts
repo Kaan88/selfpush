@@ -161,7 +161,7 @@ export class Hub extends DurableObject<Env> {
         return json(rows);
       }
       if (m === "GET" && p[2]) {
-        const row = this.sql.exec<Push>("SELECT * FROM pushes WHERE id = ?", p[2]).toArray()[0];
+        const row = this.sql.exec<Push>("SELECT * FROM pushes WHERE id = ? AND (target IS NULL OR target = ? OR sender = ?)", p[2], dev.id, dev.id).toArray()[0];
         return row ? json(row) : err(404, "not found");
       }
       if (m === "DELETE" && p[2]) {

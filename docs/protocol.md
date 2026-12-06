@@ -18,15 +18,26 @@ pairing QR code that contains it.
    ```json
    POST {registration_endpoint}
    { "client_name": "selfpush (Chrome)", "redirect_uris": ["<redirect>"],
-     "token_endpoint_auth_method": "none", "grant_types": ["authorization_code"],
+     "token_endpoint_auth_method": "none", "grant_types": ["authorization_code", "refresh_token"],
      "response_types": ["code"] }
    → { "client_id": "...", ... }
    ```
-   Otherwise the user types a client ID into settings.
+   `refresh_token` is included because some providers (Stalwart) reject registrations
+   without it; clients don't need to use refresh tokens.
+   Providers that follow RFC 8252 native-app rules (Stalwart) answer
+   `400 {"error":"invalid_redirect_uri"}` for https redirect URIs. The extension then
+   registers the loopback redirect `http://127.0.0.1/selfpush-oauth` instead and caches
+   `{client_id, mode: "identity" | "loopback"}` per issuer.
+   Otherwise the user types a client ID into settings (and says whether it uses the
+   loopback redirect).
 4. **Login.** Authorization code + PKCE (S256), `scope=openid`, a random `state`.
    - Extension redirect: `chrome.identity.getRedirectURL()` (`https://<id>.chromiumapp.org/`
      on Chrome/Edge, `https://<hash>.extensions.allizom.org/` on Firefox), opened with
      `identity.launchWebAuthFlow`.
+   - Extension, loopback mode: redirect `http://127.0.0.1/selfpush-oauth`. The
+     authorization URL opens in a normal tab; the extension watches `tabs.onUpdated`
+     (host permission `http://127.0.0.1/*` makes the URL visible) for the redirect, reads
+     `code` and `state` from the URL and closes the tab. Nothing listens on 127.0.0.1.
    - Android redirect: `selfpush://oauth` (AppAuth or a Custom Tab plus an intent filter).
    - Exchange the code at `token_endpoint` (form-encoded `grant_type=authorization_code`,
      `code`, `redirect_uri`, `client_id`, `code_verifier`) → `access_token`.
