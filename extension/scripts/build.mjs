@@ -19,7 +19,7 @@ function manifest(target) {
     icons: { 16: "icons/icon-16.png", 32: "icons/icon-32.png", 48: "icons/icon-48.png", 128: "icons/icon-128.png" },
     action: { default_title: "selfpush", default_popup: "popup.html", default_icon: { 16: "icons/icon-16.png", 32: "icons/icon-32.png" } },
     options_ui: { page: "options.html", open_in_tab: true },
-    permissions: ["storage", "notifications", "contextMenus", "downloads", "identity", "alarms", "clipboardWrite"],
+    permissions: ["storage", "notifications", "contextMenus", "downloads", "identity", "alarms", "clipboardWrite", "activeTab"],
     optional_host_permissions: ["https://*/*", "http://127.0.0.1/*"],
     content_security_policy: { extension_pages: "script-src 'self'; object-src 'self'" },
   };

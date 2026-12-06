@@ -37,6 +37,7 @@ Productivity (Chrome: "Workflow & Planning"; Firefox: "Other" / "Tabs")
 - downloads: saves received files.
 - identity: signs in with the user's own OpenID Connect provider (launchWebAuthFlow).
 - alarms: a 30-second watchdog that re-opens the relay connection after the service worker restarts.
+- activeTab: read the address and title of the current tab when you click "Send this tab" in the popup. Nothing is read otherwise.
 - clipboardWrite / offscreen: copies a received note to the clipboard when its notification is
   clicked, and turns a decrypted file into a download (offscreen document, Chrome only).
 - Optional host permission (https://*/*): requested at setup only for the user's own relay and
