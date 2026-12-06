@@ -18,9 +18,10 @@ export async function verifySso(accessToken: string, issuer: string, allowedEmai
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!res.ok) return null;
-  const info = (await res.json()) as { email?: string; email_verified?: boolean };
-  const email = info.email?.toLowerCase();
-  if (!email || info.email_verified === false) return null;
+  const info = (await res.json()) as { email?: string; email_verified?: boolean; preferred_username?: string };
+  // Fall back to the username for providers (e.g. some Stalwart setups) that omit email from userinfo.
+  const email = (info.email_verified === false ? undefined : info.email ?? info.preferred_username)?.toLowerCase();
+  if (!email) return null;
   const allowed = allowedEmail.split(",").map((e) => e.trim().toLowerCase());
   return allowed.includes(email) ? email : null;
 }

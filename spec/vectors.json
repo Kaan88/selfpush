@@ -1,0 +1,68 @@
+{
+  "keyHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "envelopes": [
+    {
+      "ivHex": "a0a1a2a3a4a5a6a7a8a9aaab",
+      "payload": {
+        "v": 1,
+        "type": "note",
+        "title": "Hi",
+        "body": "Hello, world! 🌍 çğışöü"
+      },
+      "envelope": "oKGio6SlpqeoqaqrnToKD3/6Lp0WHPe2JUDisB/YPDK+lTYF6GJDpEWJPWjwWmWdwEYqH2W+TK1lFuzVZ2wpOg60O16xwYfThLMidCt4NKqvZlIjSMCCylGWgRlSk7mjyH6cfj4SwA=="
+    },
+    {
+      "ivHex": "b0b1b2b3b4b5b6b7b8b9babb",
+      "payload": {
+        "v": 1,
+        "type": "link",
+        "url": "https://example.com/a?b=c"
+      },
+      "envelope": "sLGys7S1tre4ubq74ncsidb8l30zgefH72eqru1SIvA5DPpHMuy40zT2hmZ2cQwVBqbH1dU3xWRf1u+aTFJ1+ngZP73RUA85qGfMjuQG9hSV+HM="
+    },
+    {
+      "ivHex": "c0c1c2c3c4c5c6c7c8c9cacb",
+      "payload": {
+        "v": 1,
+        "type": "file",
+        "file": {
+          "name": "photo.jpg",
+          "mime": "image/jpeg",
+          "size": 20,
+          "chunkSize": 8,
+          "noncePrefix": "AQIDBAUGBwg="
+        }
+      },
+      "envelope": "wMHCw8TFxsfIycrLe2pRRU1JunzsoI3HEJbKMCUfhh0QwHnTRqZpMExfEdfR87WdUKstbLwienOJo0elrwi2F7fvmjvtSE+3h8hRbWhLqRHLtRXWB7ciLsR7PeUtM8TElWRf6IEUjD+UInyso+Qg1SNqotAjMbBOCZtSi5sCwjUAho6dblaHDjNrdJkG3U3Y9pqk/TAO"
+    }
+  ],
+  "file": {
+    "noncePrefixHex": "0102030405060708",
+    "chunkSize": 8,
+    "plainB64": "AAECAwQFBgcICQoLDA0ODxAREhM=",
+    "chunks": [
+      {
+        "index": 0,
+        "isLast": false,
+        "plainB64": "AAECAwQFBgc=",
+        "cipherB64": "ih4ss4kS82yuhRNamAs1lpSHO2c4Le8z"
+      },
+      {
+        "index": 1,
+        "isLast": false,
+        "plainB64": "CAkKCwwNDg8=",
+        "cipherB64": "bYLruK/Pvv+j5nGN1tzesF56BRHgvDPa"
+      },
+      {
+        "index": 2,
+        "isLast": true,
+        "plainB64": "EBESEw==",
+        "cipherB64": "kuiiRTLHAhB7+A1d184UCIN9dC8="
+      }
+    ]
+  },
+  "pairing": {
+    "server": "https://relay.example.com",
+    "uri": "selfpush://pair?server=https%3A%2F%2Frelay.example.com&key=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+  }
+}

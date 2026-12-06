@@ -1,0 +1,36 @@
+// Generates spec/vectors.json with fixed keys/IVs. Run: node spec/make-vectors.ts
+import { writeFileSync } from "node:fs";
+import { importKey, sealPayload, sealChunk, b64encode, pairingUri, type Payload } from "./crypto.ts";
+
+const hex = (s: string) => Uint8Array.from(s.match(/../g)!.map((h) => parseInt(h, 16)));
+const keyBytes = hex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
+const key = await importKey(keyBytes);
+
+const payloads: { iv: string; payload: Payload }[] = [
+  { iv: "a0a1a2a3a4a5a6a7a8a9aaab", payload: { v: 1, type: "note", title: "Hi", body: "Hello, world! 🌍 çğışöü" } },
+  { iv: "b0b1b2b3b4b5b6b7b8b9babb", payload: { v: 1, type: "link", url: "https://example.com/a?b=c" } },
+  { iv: "c0c1c2c3c4c5c6c7c8c9cacb", payload: { v: 1, type: "file", file: { name: "photo.jpg", mime: "image/jpeg", size: 20, chunkSize: 8, noncePrefix: b64encode(hex("0102030405060708")) } } },
+];
+
+const envelopes = [];
+for (const p of payloads) {
+  // Implementations must DECRYPT these and compare parsed JSON (field order is not normative).
+  envelopes.push({ ivHex: p.iv, payload: p.payload, envelope: await sealPayload(key, p.payload, hex(p.iv)) });
+}
+
+// File: 20 bytes, chunkSize 8 for test purposes → chunks of 8, 8, 4.
+const plain = Uint8Array.from({ length: 20 }, (_, i) => i);
+const prefix = hex("0102030405060708");
+const chunks = [];
+for (let i = 0, off = 0; off < plain.length; i++, off += 8) {
+  const isLast = off + 8 >= plain.length;
+  chunks.push({ index: i, isLast, plainB64: b64encode(plain.subarray(off, off + 8)), cipherB64: b64encode(await sealChunk(key, prefix, i, isLast, plain.subarray(off, off + 8))) });
+}
+
+writeFileSync(new URL("./vectors.json", import.meta.url), JSON.stringify({
+  keyHex: "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  envelopes,
+  file: { noncePrefixHex: "0102030405060708", chunkSize: 8, plainB64: b64encode(plain), chunks },
+  pairing: { server: "https://relay.example.com", uri: pairingUri("https://relay.example.com", keyBytes) },
+}, null, 2) + "\n");
+console.log("wrote spec/vectors.json");

@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./index";
 import { verifySso } from "./oidc";
 import { sendFcm } from "./fcm";
+import { sendUnifiedPush } from "./webpush";
 
 const MAX_ENVELOPE = 64 * 1024;
 const MAX_FILE = 4 * 1024 ** 3; // 4 GiB
@@ -9,7 +10,7 @@ const MAX_PART = 64 * 1024 * 1024;
 const UPLOAD_GRACE_MS = 24 * 3600 * 1000;
 const HOUR = 3600 * 1000;
 
-type Device = { id: string; name: string; kind: string; fcm_token: string | null; created: number };
+type Device = { id: string; name: string; kind: string; fcm_token: string | null; up_sub: string | null; created: number };
 type Push = { id: string; created: number; sender: string; target: string | null; envelope: string; file_id: string | null };
 type FileRow = { id: string; upload_id: string; size: number; completed: number; created: number };
 
@@ -43,6 +44,10 @@ export class Hub extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS file_parts (file_id TEXT NOT NULL, n INTEGER NOT NULL, etag TEXT NOT NULL,
         PRIMARY KEY (file_id, n));
     `);
+    // v2: UnifiedPush subscription (JSON {endpoint, p256dh, auth})
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('devices') WHERE name = 'up_sub'").toArray().length) {
+      this.sql.exec("ALTER TABLE devices ADD COLUMN up_sub TEXT");
+    }
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     ctx.blockConcurrencyWhile(async () => {
       if ((await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + HOUR);
@@ -57,7 +62,7 @@ export class Hub extends DurableObject<Env> {
     token ??= req.headers.get("Authorization")?.replace(/^Bearer\s+/i, "");
     if (!token) return null;
     const rows = this.sql
-      .exec<Device>("SELECT id, name, kind, fcm_token, created FROM devices WHERE token_hash = ?", await sha256(token))
+      .exec<Device>("SELECT id, name, kind, fcm_token, up_sub, created FROM devices WHERE token_hash = ?", await sha256(token))
       .toArray();
     return rows[0] ?? null;
   }
@@ -75,6 +80,9 @@ export class Hub extends DurableObject<Env> {
     const url = new URL(req.url);
     const p = url.pathname.split("/").filter(Boolean); // ["api", ...] or ["ws"]
     const m = req.method;
+
+    // --- public config: lets a device find the login provider from the relay URL alone ---
+    if (m === "GET" && url.pathname === "/api/config") return json({ issuer: this.env.OIDC_ISSUER, retentionDays: Number(this.env.RETENTION_DAYS) || 7 });
 
     // --- registration via SSO (no device auth) ---
     if (m === "POST" && url.pathname === "/api/devices") return this.register(req);
@@ -100,9 +108,16 @@ export class Hub extends DurableObject<Env> {
         return json(this.sql.exec("SELECT id, name, kind, created FROM devices ORDER BY created").toArray());
       }
       if (m === "PATCH" && p[2] === "me") {
-        const b = (await req.json()) as { name?: string; fcmToken?: string | null };
+        const b = (await req.json()) as { name?: string; fcmToken?: string | null; unifiedPush?: { endpoint: string; p256dh: string; auth: string } | null };
         if (typeof b.name === "string" && b.name.trim()) this.sql.exec("UPDATE devices SET name = ? WHERE id = ?", b.name.trim().slice(0, 64), dev.id);
         if (b.fcmToken !== undefined) this.sql.exec("UPDATE devices SET fcm_token = ? WHERE id = ?", b.fcmToken, dev.id);
+        if (b.unifiedPush !== undefined) {
+          const up = b.unifiedPush;
+          if (up && !(typeof up.endpoint === "string" && up.endpoint.startsWith("https://") && typeof up.p256dh === "string" && typeof up.auth === "string")) {
+            return err(400, "bad unifiedPush");
+          }
+          this.sql.exec("UPDATE devices SET up_sub = ? WHERE id = ?", up ? JSON.stringify(up) : null, dev.id);
+        }
         return json({ ok: true });
       }
       if (m === "DELETE" && p[2]) {
@@ -174,15 +189,19 @@ export class Hub extends DurableObject<Env> {
 
   private async notifyAndroid(push: Push) {
     const sa = this.env.FCM_SERVICE_ACCOUNT;
-    if (!sa) return;
     const targets = this.sql
-      .exec<Device>("SELECT id, fcm_token FROM devices WHERE kind = 'android' AND fcm_token IS NOT NULL AND id != ? AND (? IS NULL OR id = ?)", push.sender, push.target, push.target)
+      .exec<Device>("SELECT id, fcm_token, up_sub FROM devices WHERE kind = 'android' AND (fcm_token IS NOT NULL OR up_sub IS NOT NULL) AND id != ? AND (? IS NULL OR id = ?)", push.sender, push.target, push.target)
       .toArray();
     await Promise.all(targets.map(async (d) => {
       try {
-        if (!(await sendFcm(sa, d.fcm_token!, push.id))) this.sql.exec("UPDATE devices SET fcm_token = NULL WHERE id = ?", d.id);
+        // UnifiedPush wins when the device registered one (Google-free build).
+        if (d.up_sub) {
+          if (!(await sendUnifiedPush(d.up_sub, push.id))) this.sql.exec("UPDATE devices SET up_sub = NULL WHERE id = ?", d.id);
+        } else if (d.fcm_token && sa) {
+          if (!(await sendFcm(sa, d.fcm_token, push.id))) this.sql.exec("UPDATE devices SET fcm_token = NULL WHERE id = ?", d.id);
+        }
       } catch (e) {
-        console.error("fcm", e);
+        console.error("wake", d.id, e);
       }
     }));
   }
