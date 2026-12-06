@@ -1,0 +1,16 @@
+{
+  "name": "selfpush",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "durable_objects": {
+    "bindings": [{ "name": "HUB", "class_name": "Hub" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Hub"] }],
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "selfpush-files" }],
+  "vars": {
+    "RETENTION_DAYS": "7",
+    "OIDC_ISSUER": "https://mail.example.com",
+    "ALLOWED_EMAIL": "you@example.com"
+  }
+  // secrets: FCM_SERVICE_ACCOUNT (JSON, optional until Android milestone)
+}
