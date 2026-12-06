@@ -8,10 +8,21 @@ body.tab { width: auto; max-width: 560px; margin: 0 auto; }
 #status { min-height: 1.2em; margin-top: 6px; }
 #history { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); max-height: 360px; overflow-y: auto; }
 body.tab #history { max-height: none; }
-#history li { padding: 8px 12px; border-bottom: 1px solid var(--border); }
-#history .t { font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
-#history .t span { font-weight: normal; }
-#history .b { white-space: pre-wrap; word-break: break-word; max-height: 6em; overflow: hidden; margin: 2px 0 4px; }
-#history .b.link { color: var(--accent); }
-#history li.bad .b { color: var(--danger); }
-#history button { padding: 2px 8px; font-size: 12px; }
+#history li { border-bottom: 1px solid var(--border); cursor: pointer; outline: none; }
+#history li:hover, #history li:focus-visible { background: var(--hover, rgba(127,127,127,.08)); }
+#history .line { display: flex; align-items: center; gap: 6px; padding: 6px 10px 6px 12px; min-height: 30px; }
+#history .ic { flex: none; width: 18px; text-align: center; }
+#history .txt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#history .meta { flex: none; font-size: 12px; white-space: nowrap; max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
+#history .acts { flex: none; display: none; gap: 2px; }
+#history li:hover .acts, #history li:focus-within .acts { display: flex; }
+#history li:hover .meta, #history li:focus-within .meta { display: none; }
+#history li.flash .meta { display: inline; color: var(--ok); }
+#history li.flash .acts { display: none; }
+#history button.icon { padding: 1px 6px; font-size: 13px; line-height: 1.4; background: transparent; border-color: transparent; }
+#history button.icon:hover { border-color: var(--border); }
+#history button.tog { margin-left: -8px; padding: 0 2px; font-size: 11px; color: var(--muted, inherit); transition: transform .12s; }
+#history li.open button.tog { transform: rotate(90deg); }
+#history .full { display: none; white-space: pre-wrap; word-break: break-word; padding: 0 12px 8px 36px; cursor: text; user-select: text; max-height: 240px; overflow-y: auto; }
+#history li.open .full { display: block; }
+#history li.bad .txt { color: var(--danger); }

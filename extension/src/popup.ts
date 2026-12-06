@@ -102,56 +102,109 @@ function ago(ms: number): string {
   return new Date(ms).toLocaleDateString();
 }
 
-function button(label: string, fn: () => Promise<unknown> | void, cls = ""): HTMLButtonElement {
-  const b = document.createElement("button");
-  b.textContent = label;
-  if (cls) b.className = cls;
-  b.onclick = () => busy(b, async () => { await fn(); });
-  return b;
-}
+const ICON: Record<string, string> = { note: "📝", link: "🔗", file: "📄" };
 
 async function render() {
   const list = $("history");
   const items = await getHistory();
   $("empty").classList.toggle("hidden", items.length > 0);
-  list.replaceChildren(...items.map(renderItem));
+  const open = new Set([...list.querySelectorAll("li.open")].map((li) => (li as HTMLElement).dataset.id));
+  list.replaceChildren(...items.map((it) => renderItem(it, open.has(it.id))));
 }
 
-function renderItem(it: HistoryItem): HTMLLIElement {
+/** Briefly replaces the row's meta text with a confirmation. */
+function flash(li: HTMLElement, text: string) {
+  const meta = li.querySelector(".meta") as HTMLElement;
+  const old = meta.textContent;
+  li.classList.add("flash");
+  meta.textContent = text;
+  setTimeout(() => { li.classList.remove("flash"); meta.textContent = old; }, 1200);
+}
+
+function iconButton(label: string, title: string, fn: () => Promise<void>, cls = ""): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.textContent = label;
+  b.title = title;
+  b.setAttribute("aria-label", title);
+  b.className = "icon" + (cls ? " " + cls : "");
+  b.onclick = (ev) => { ev.stopPropagation(); void busy(b, fn); };
+  return b;
+}
+
+function renderItem(it: HistoryItem, isOpen: boolean): HTMLLIElement {
   const li = document.createElement("li");
+  li.dataset.id = it.id;
+  li.tabIndex = 0;
   const p = it.payload;
-  const d = describe(p);
-  if (!p) li.className = "bad";
-  const t = document.createElement("div");
-  t.className = "t";
   const who = it.mine ? "you" : deviceNames.get(it.sender) ?? "another device";
+
+  // One-line summary + optional full text.
+  let line: string;
+  let full = "";
+  if (!p) { line = "Can't decrypt this push (wrong key? re-pair this browser)"; li.classList.add("bad"); }
+  else if (p.type === "note") { line = (p.title ? p.title + ": " : "") + p.body.replace(/\s+/g, " "); full = p.body; }
+  else if (p.type === "link") { line = p.title || p.url; full = (p.title ? p.url + "\n" : "") + (p.body ?? ""); }
+  else { line = `${p.file.name} · ${formatSize(p.file.size)}`; full = p.body ?? ""; }
+  full = full.trim();
+  const expandable = !!full && (full !== line || full.length > 60);
+
+  const icon = document.createElement("span");
+  icon.className = "ic";
+  icon.textContent = p ? ICON[p.type] : "⚠";
+  const text = document.createElement("span");
+  text.className = "txt";
+  text.textContent = line;
+  text.title = p?.type === "link" ? p.url : line;
   const meta = document.createElement("span");
-  meta.className = "muted";
+  meta.className = "meta muted";
   meta.textContent = `${who} · ${ago(it.created)}`;
-  t.append(document.createTextNode(d.title), meta);
-  const b = document.createElement("div");
-  b.className = "b" + (p?.type === "link" ? " link" : "");
-  b.textContent = d.text + (p && p.type !== "note" && p.body ? `\n${p.body}` : "");
-  const row = document.createElement("div");
-  row.className = "row";
-  if (p?.type === "note") row.append(button("Copy", async () => { await navigator.clipboard.writeText(p.body); status("Copied."); }));
-  if (p?.type === "link") {
-    row.append(button("Open", () => { void ext.tabs.create({ url: p.url }); }));
-    row.append(button("Copy", async () => { await navigator.clipboard.writeText(p.url); status("Copied."); }));
-  }
-  if (p?.type === "file" && it.fileId) {
-    row.append(button("Download", async () => {
-      const r = (await ext.runtime.sendMessage({ to: "bg", type: "open", id: it.id } satisfies Msg)) as { ok: boolean; error?: string };
-      if (!r?.ok) throw new Error(r?.error ?? "download failed");
-      status("Downloading…");
-    }));
-  }
-  row.append(button("Delete", async () => {
+  const acts = document.createElement("span");
+  acts.className = "acts";
+
+  const copyText = p?.type === "note" ? p.body : p?.type === "link" ? p.url : null;
+  if (copyText !== null) acts.append(iconButton("⧉", "Copy", async () => { await navigator.clipboard.writeText(copyText); flash(li, "Copied ✓"); }));
+  acts.append(iconButton("🗑", "Delete", async () => {
     const s = await getSettings();
     await Api.from(s).deletePush(it.id).catch((e) => { if ((e as { status?: number }).status !== 404) throw e; });
     await mutateHistory((h) => h.filter((x) => x.id !== it.id));
   }, "danger"));
-  li.append(t, b, row);
+
+  const row = document.createElement("div");
+  row.className = "line";
+  if (expandable) {
+    const tog = document.createElement("button");
+    tog.className = "icon tog";
+    tog.textContent = "▸";
+    tog.title = "Show all";
+    tog.setAttribute("aria-label", "Show all");
+    tog.onclick = (ev) => { ev.stopPropagation(); li.classList.toggle("open"); };
+    row.append(tog);
+  }
+  row.append(icon, text, meta, acts);
+  li.append(row);
+  if (expandable) {
+    const body = document.createElement("div");
+    body.className = "full";
+    body.textContent = full;
+    li.append(body);
+  }
+  if (isOpen) li.classList.add("open");
+
+  // Clicking the row does the obvious thing.
+  const primary = async () => {
+    if (!p) return;
+    if (p.type === "note") { await navigator.clipboard.writeText(p.body); flash(li, "Copied ✓"); }
+    else if (p.type === "link") { await ext.tabs.create({ url: p.url }); }
+    else if (it.fileId) {
+      const r = (await ext.runtime.sendMessage({ to: "bg", type: "open", id: it.id } satisfies Msg)) as { ok: boolean; error?: string };
+      if (!r?.ok) throw new Error(r?.error ?? "download failed");
+      flash(li, "Downloading…");
+    }
+  };
+  const run = () => primary().catch((e) => status((e as Error).message ?? String(e), true));
+  li.onclick = (ev) => { if (!(ev.target as HTMLElement).closest(".full")) void run(); };
+  li.onkeydown = (ev) => { if (ev.key === "Enter") void run(); };
+  li.title = !p ? "" : p.type === "note" ? "Click to copy" : p.type === "link" ? "Click to open" : "Click to download";
   return li;
 }
 
