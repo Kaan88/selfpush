@@ -11,6 +11,10 @@ plugins {
 val keystorePropertiesFile = rootProject.file("keystore.properties").takeIf { it.isFile }
 val keystoreProperties = Properties().apply { keystorePropertiesFile?.inputStream()?.use { load(it) } }
 
+// F-Droid's update check reads these two by name (UpdateCheckData); keep the names.
+val appVersionCode = 1
+val appVersionName = "0.1.0"
+
 android {
     namespace = "io.github.kaan88.selfpush"
     compileSdk = 37
@@ -19,8 +23,8 @@ android {
         applicationId = "io.github.kaan88.selfpush"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
     }
 
     // No dependency-metadata blob in the APK: it is encrypted with a Google key and F-Droid rejects it.

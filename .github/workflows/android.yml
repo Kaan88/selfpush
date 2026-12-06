@@ -1,0 +1,128 @@
+name: Android
+
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml"]
+    # A release tag starts the F-Droid jobs (not the -fdroid pre-release tag, which comes after them).
+    tags: ["v*", "!v*-fdroid"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6
+      - run: chmod +x gradlew && ./gradlew testDebugUnitTest lintDebug
+        working-directory: android
+
+  # Builds the unsigned release APK twice, in two different folders with two Javas, and fails if the two differ.
+  # The APK it uploads is what F-Droid's own build has to equal, and what gets signed for the -fdroid pre-release.
+  reproducible:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: one
+      - uses: actions/checkout@v7
+        with:
+          path: two/deeper/copy
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Build in the first folder
+        run: chmod +x gradlew && ./gradlew --no-daemon assembleRelease
+        working-directory: one/android
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Build in the second folder
+        run: chmod +x gradlew && ./gradlew --no-daemon assembleRelease
+        working-directory: two/deeper/copy/android
+      - name: Compare
+        run: |
+          a=$(ls one/android/app/build/outputs/apk/release/*.apk)
+          b=$(ls two/deeper/copy/android/app/build/outputs/apk/release/*.apk)
+          sha256sum "$a" "$b"
+          if ! cmp -s "$a" "$b"; then
+            mkdir da db && (cd da && unzip -q "../$a") && (cd db && unzip -q "../$b")
+            diff -rq da db || true
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: selfpush-unsigned-apk
+          path: one/android/app/build/outputs/apk/release/*.apk
+
+  # F-Droid's own build tool on the recipe in android/fdroid, at this commit.
+  fdroid:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - run: pip install fdroidserver
+      - name: Build with fdroid
+        run: |
+          mkdir -p fd/metadata
+          # This commit in place of the release tag, and no comparison with a published APK.
+          # The version comes from the Gradle file, so the recipe here needs no change per release.
+          code=$(grep '^val appVersionCode' android/app/build.gradle.kts | tr -dc '0-9')
+          name=$(grep '^val appVersionName' android/app/build.gradle.kts | cut -d'"' -f2)
+          sed -e "s/commit: v.*/commit: $GITHUB_SHA/" -e '/^Binaries:/d' -e '/^AllowedAPKSigningKeys:/d' -e "s/versionName: .*/versionName: $name/" -e "s/versionCode: .*/versionCode: $code/" -e "s/^CurrentVersion: .*/CurrentVersion: $name/" -e "s/^CurrentVersionCode: .*/CurrentVersionCode: $code/" android/fdroid/io.github.kaan88.selfpush.yml > fd/metadata/io.github.kaan88.selfpush.yml
+          cd fd
+          echo "sdk_path: $ANDROID_HOME" > config.yml
+          # F-Droid's server brings its own Gradle launcher; here the project's wrapper stands in for it.
+          { echo '#!/bin/sh'; echo 'exec '"$GITHUB_WORKSPACE"'/android/gradlew "$@"'; } > "$RUNNER_TEMP/gradle-shim"
+          chmod +x "$RUNNER_TEMP/gradle-shim" "$GITHUB_WORKSPACE/android/gradlew"
+          echo "gradle: $RUNNER_TEMP/gradle-shim" >> config.yml
+          chmod 600 config.yml
+          # The tool expects to run inside a git repository that holds the recipe, as fdroiddata is.
+          git init -q . && git add metadata && git -c user.name=ci -c user.email=ci@invalid commit -q -m recipe
+          fdroid build --verbose --test "io.github.kaan88.selfpush:$code"
+          # The tool reports a failed build without failing itself.
+          test -n "$(find . -name '*.apk')"
+          find . -name '*.apk' -exec sha256sum {} +
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: selfpush-fdroid-tool-apk
+          path: fd/**/*.apk
+
+  # Fails unless F-Droid's tool built exactly the APK the reproducible job built.
+  fdroid-match:
+    needs: [reproducible, fdroid]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: selfpush-unsigned-apk
+          path: ours
+      - uses: actions/download-artifact@v8
+        with:
+          name: selfpush-fdroid-tool-apk
+          path: tool
+      - name: Compare
+        run: |
+          a=$(find ours -name '*.apk')
+          test "$(echo "$a" | wc -l)" = 1
+          want=$(sha256sum "$a" | cut -d' ' -f1)
+          find ours tool -name '*.apk' -exec sha256sum {} +
+          find tool -name '*.apk' -exec sha256sum {} + | grep -q "^$want "

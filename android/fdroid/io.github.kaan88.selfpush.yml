@@ -1,0 +1,33 @@
+# Draft of the build recipe for the fdroiddata repository (metadata/io.github.kaan88.selfpush.yml).
+# The text of the store entry comes from android/fastlane/metadata/android/en-US/ in this repository.
+Categories:
+  - Internet
+License: MIT
+SourceCode: https://github.com/Kaan88/selfpush
+IssueTracker: https://github.com/Kaan88/selfpush/issues
+
+AntiFeatures:
+  NonFreeNet:
+    en-US: The optional "Push through Google" mode wakes the app through Google's push service.
+
+# One signature for both stores: F-Droid builds the release itself and ships the project's APK below only if
+# the two are identical. The APK is attached to a pre-release of its own (tag vX.Y.Z-fdroid), not to the
+# normal release, which keeps the normally signed APK.
+Binaries: https://github.com/Kaan88/selfpush/releases/download/v%v-fdroid/selfpush-fdroid-%v.apk
+AllowedAPKSigningKeys: 9de1e2f6bb183781d3a9d1e3bf1b80216333ae5bb34996986678dea56194adc5
+
+RepoType: git
+Repo: https://github.com/Kaan88/selfpush.git
+
+Builds:
+  - versionName: 0.1.0
+    versionCode: 1
+    commit: v0.1.0
+    subdir: android/app
+    gradle:
+      - yes
+
+AutoUpdateMode: Version v%v
+UpdateCheckMode: Tags ^v[0-9.]+$
+CurrentVersion: 0.1.0
+CurrentVersionCode: 1
