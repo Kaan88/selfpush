@@ -85,9 +85,10 @@ parts are 8 MiB.
 
 1. Server: devices, pushes, WS, retention, chunked files, SSO. ✅
 2. Shared crypto spec + test vectors (TS + Kotlin). ✅ (docs/protocol.md, spec/)
-3. Extension: QR pairing, popup send, notifications, copy, downloads, context menus.
-4. Android: pairing scan, Web Push receive (Google push, no Firebase) + clipboard copy, share target, file download.
-5. Polish: device targeting, QS tile, history UI.
-6. Fallbacks for phones without Play services: UnifiedPush, or a direct connection.
-7. F-Droid submission (they want ~3 months of active maintenance first).
-8. Docker/Node self-hosted server (not before the first release).
+3. Extension: login, QR pairing, send/receive, notifications, copy, files, context menus. ✅
+4. Android: login, pairing, Google push without Firebase, auto-copy, share target, files, QS tile. ✅
+5. Fallbacks for phones without Play services: UnifiedPush, or a direct connection. ✅ (untested on device)
+6. **v0.1.0** — new reddish icon, GitHub release with signed APK, Chrome Web Store + Firefox Add-ons. ← waiting for the icon
+7. Daily use for a few weeks; fix what comes up.
+8. **v0.2.0** — Docker relay: same API, Node/Bun + SQLite + files on disk, `docker compose up` behind a reverse proxy; one test suite run against both relays.
+9. F-Droid merge request (~March 2027, after 3 months of maintenance), listing "Cloudflare or Docker" and how selfpush differs from KDE Connect / LocalSend.
