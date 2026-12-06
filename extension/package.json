@@ -21,5 +21,8 @@
   },
   "dependencies": {
     "qrcode-generator": "^2.0.4"
+  },
+  "overrides": {
+    "minimatch@>=7.0.0": "^11.0.8"
   }
 }
