@@ -6,9 +6,6 @@ it normally stays inside Cloudflare's free tier (see [Cost](#cost)).
 The relay only ever sees encrypted data. Logins come from your own OpenID Connect
 provider (for example Stalwart mail server, Authentik or Keycloak).
 
-> **Status:** the server is ready. The extension and Android app sections will be
-> filled in when those are released.
-
 ## What you need
 
 - A Cloudflare account (free).
@@ -131,7 +128,7 @@ send it.
 
 ## 9. Android app
 
-Build it from `android/` (see `android/README.md`) or install it from F-Droid once it is listed.
+Install the APK from [GitHub Releases](https://github.com/Kaan88/selfpush/releases), build it from `android/` (see `android/README.md`), or install it from F-Droid once it is listed.
 
 1. In your login provider, if it does not support dynamic client registration, create a public
    client (no secret, PKCE) with the redirect URI `io.github.kaan88.selfpush:/oauth`, and enter its client ID under

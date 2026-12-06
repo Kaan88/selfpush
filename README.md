@@ -18,8 +18,8 @@ It's a small replacement for Pushbullet's messaging, running on infrastructure y
 | Part | State |
 |---|---|
 | Relay server (`server/`) | ✅ ready |
-| Browser extension, Chrome/Edge/Firefox (`extension/`) | 🚧 in progress |
-| Android app (`android/`) | 🚧 planned |
+| Browser extension, Chrome/Edge/Firefox (`extension/`) | ✅ working; store listings pending |
+| Android app (`android/`) | ✅ working; APK on GitHub Releases, F-Droid later |
 
 ## Setup
 
