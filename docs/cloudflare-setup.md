@@ -45,41 +45,40 @@ If you change `RETENTION_DAYS` (step 5), set `--expire-days` to that value plus 
 If you see an error about R2 not being enabled, open **R2** in the Cloudflare dashboard
 once and accept the terms. R2 is free up to 10 GB but asks for a payment method.
 
-## 4. Register selfpush with your login provider
+## 4. Check your login provider
 
-Create an OAuth/OIDC client in your provider with these settings:
-
-| Setting | Value |
-|---|---|
-| Client type | Public (no client secret), PKCE required |
-| Grant type | Authorization code |
-| Scopes | `openid email` |
-| Redirect URIs | the extension and app URIs, listed in the extension and Android sections below |
-
-**Stalwart:** create the client in the web admin, under the OAuth clients settings.
-Then confirm discovery works:
+selfpush signs in with the authorization-code flow and PKCE, scope `openid`. Check that
+your provider publishes its discovery document:
 
 ```sh
 curl https://mail.example.com/.well-known/openid-configuration
 ```
 
-The response must contain a `userinfo_endpoint`. The address before
-`/.well-known/...` is your **issuer**.
+The response must contain a `userinfo_endpoint`. The `issuer` value is what you'll
+set in step 5.
+
+- **If the response has a `registration_endpoint`** (Stalwart does): nothing else to do.
+  The extension and the app register themselves the first time you sign in.
+- **Otherwise:** create a public OAuth client yourself (no client secret, PKCE required,
+  authorization-code grant). Use the redirect URIs listed in the extension and Android
+  sections below, and enter the client ID in the extension and app settings.
 
 ## 5. Configure the relay
 
-Edit `server/wrangler.jsonc`:
+Store your provider and your email as Worker secrets. They stay out of the repository,
+so you can keep your fork public:
 
-```jsonc
-"vars": {
-  "RETENTION_DAYS": "7",                     // pushes and files are deleted after this
-  "OIDC_ISSUER": "https://mail.example.com", // your issuer from step 4
-  "ALLOWED_EMAIL": "you@example.com"         // who may pair devices; comma-separate several
-}
+```sh
+npx wrangler secret put OIDC_ISSUER     # e.g. https://mail.example.com (the issuer from step 4)
+npx wrangler secret put ALLOWED_EMAIL   # who may pair devices; comma-separate several
 ```
 
 Only accounts in `ALLOWED_EMAIL` can pair a device, even if other people have
-accounts on your provider.
+accounts on your provider. To change how long pushes are kept, edit `RETENTION_DAYS`
+(default 7) in `server/wrangler.jsonc`.
+
+If this is your very first deploy, Wrangler may ask to create the Worker first. Answer
+yes, or run step 6 and then come back to this step.
 
 ## 6. Deploy
 

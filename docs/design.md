@@ -22,14 +22,14 @@ end-to-end encrypted; the relay only stores ciphertext and deletes it after a TT
 
 ## Auth — SSO via any OpenID Connect provider (tested target: Stalwart)
 
-- Your identity provider (Stalwart, Authentik, Keycloak, …) acts as the OIDC provider. Register one **public** OAuth client
+- Your identity provider (Stalwart, Authentik, Keycloak, …) acts as the OIDC provider. Clients use dynamic client registration when the provider offers it (Stalwart does); otherwise register one **public** OAuth client
   (PKCE, no secret) with redirect URIs for the extension
   (`https://<ext-id>.chromiumapp.org/`) and the Android app (`selfpush://oauth`).
-- Device login: authorization-code + PKCE flow, scopes `openid email`
+- Device login: authorization-code + PKCE flow, scope `openid`
   (extension: `chrome.identity.launchWebAuthFlow`; Android: AppAuth library).
 - The device sends the resulting **access token** to `POST /api/devices`. The Worker calls
   the provider's `userinfo` endpoint (found via `OIDC_ISSUER/.well-known/openid-configuration`)
-  and accepts only `ALLOWED_EMAIL` (comma-separated list). Using userinfo avoids depending on the provider's
+  and accepts only `ALLOWED_EMAIL` (comma-separated list). `OIDC_ISSUER` and `ALLOWED_EMAIL` are Worker secrets, so personal values never land in the repo. Using userinfo avoids depending on the provider's
   id_token signing algorithm (Stalwart's differs by config).
 - Worker then issues its own random device token (stored hashed); SSO tokens are not kept.
 - Each device gets its own token. Revoke a device by deleting it.
@@ -86,3 +86,6 @@ parts are 8 MiB.
 3. Extension: QR pairing, popup send, notifications, copy, downloads, context menus.
 4. Android: pairing scan, FCM receive + clipboard copy, share target, file download.
 5. Polish: device targeting, QS tile, history UI.
+6. UnifiedPush (ntfy) as an alternative to FCM, for a Google-free build.
+7. F-Droid submission (they want ~3 months of active maintenance first).
+8. Docker/Node self-hosted server (not before the first release).
