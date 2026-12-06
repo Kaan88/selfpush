@@ -1,0 +1,18 @@
+selfpush sends notes, links and files between your phone and your browsers, like Pushbullet, through a relay that you host yourself (for example on Cloudflare Workers).
+
+Everything is end-to-end encrypted with AES-256-GCM using a key that only your devices have; the relay only stores ciphertext. Sign-in uses your own OpenID Connect provider.
+
+<b>Features</b>
+<ul>
+<li>Receive notes and links: copied to the clipboard, with a notification</li>
+<li>Receive files: decrypted into Downloads/selfpush</li>
+<li>Send text, links and files from any app's share menu, or from the app</li>
+<li>Quick Settings tile "Send clipboard"</li>
+<li>Pick a target device or send to all</li>
+<li>History of the last 50 pushes, device list and revoke</li>
+<li>Pair a new browser by showing a QR code</li>
+</ul>
+
+<b>Wake-ups</b>: when Google Play services is present, the relay's encrypted Web Push is delivered through it, without any Google or Firebase library in the app (the message only contains an ID). Without Play services the app can use a UnifiedPush distributor, or an optional direct connection.
+
+You need your own selfpush relay: https://github.com/Kaan88/selfpush

@@ -1,0 +1,1 @@
+First release: send and receive notes, links and files, end-to-end encrypted, through your own relay.

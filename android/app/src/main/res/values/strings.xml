@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">selfpush</string>
+    <string name="tile_label">Send clipboard</string>
+</resources>

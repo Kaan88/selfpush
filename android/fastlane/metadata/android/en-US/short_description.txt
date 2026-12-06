@@ -1,0 +1,1 @@
+Self-hosted, end-to-end encrypted pushes between your phone and browsers

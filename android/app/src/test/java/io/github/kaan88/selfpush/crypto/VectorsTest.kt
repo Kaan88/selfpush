@@ -1,0 +1,109 @@
+package io.github.kaan88.selfpush.crypto
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.boolean
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Test
+import java.io.File
+
+/** Runs spec/vectors.json (shared with every client). */
+class VectorsTest {
+    private val v: JsonObject = Json.parseToJsonElement(locate().readText()).jsonObject
+    private val key = hex(v.str("keyHex"))
+
+    private fun locate(): File {
+        var dir: File? = File("").absoluteFile
+        while (dir != null) {
+            val f = File(dir, "spec/vectors.json")
+            if (f.isFile) return f
+            dir = dir.parentFile
+        }
+        error("spec/vectors.json not found above ${File("").absolutePath}")
+    }
+
+    private fun JsonObject.str(k: String) = this[k]!!.jsonPrimitive.content
+    private fun hex(s: String) = ByteArray(s.length / 2) { s.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+
+    @Test fun envelopes() {
+        for (e in v["envelopes"]!!.jsonArray.map { it.jsonObject }) {
+            val expected = json.decodeFromJsonElement(Payload.serializer(), e["payload"]!!)
+            val opened = openPayload(key, e.str("envelope"))
+            assertEquals(expected, opened)
+            assertEquals(e.str("envelope"), sealPayload(key, opened, hex(e.str("ivHex"))))
+        }
+    }
+
+    @Test fun fileChunks() {
+        val f = v["file"]!!.jsonObject
+        val prefix = hex(f.str("noncePrefixHex"))
+        val chunkSize = f["chunkSize"]!!.jsonPrimitive.int
+        val plain = b64decode(f.str("plainB64"))
+        val chunks = f["chunks"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(chunkCount(plain.size.toLong(), chunkSize), chunks.size)
+        var total = 0L
+        val joined = java.io.ByteArrayOutputStream()
+        for (c in chunks) {
+            val i = c["index"]!!.jsonPrimitive.int
+            val last = c["isLast"]!!.jsonPrimitive.boolean
+            val ct = b64decode(c.str("cipherB64"))
+            total += ct.size
+            val pt = openChunk(key, prefix, i, last, ct)
+            assertArrayEquals(b64decode(c.str("plainB64")), pt)
+            assertArrayEquals(ct, sealChunk(key, prefix, i, last, pt))
+            joined.write(pt)
+            // Wrong "last" flag must fail (truncation protection).
+            assertThrows(WrongKeyException::class.java) { openChunk(key, prefix, i, !last, ct) }
+        }
+        assertArrayEquals(plain, joined.toByteArray())
+        assertEquals(cipherSize(plain.size.toLong(), chunkSize), total)
+        assertEquals(16L, cipherSize(0, chunkSize))
+    }
+
+    @Test fun pairing() {
+        val p = v["pairing"]!!.jsonObject
+        val parsed = parsePairingUri(p.str("uri"))
+        assertEquals(p.str("server"), parsed.server)
+        assertArrayEquals(key, parsed.key)
+        assertEquals(p.str("uri"), pairingUri(p.str("server"), key))
+        assertThrows(IllegalArgumentException::class.java) { parsePairingUri("https://example.com") }
+        assertThrows(IllegalArgumentException::class.java) { parsePairingUri("selfpush://pair?server=x&key=AAEC") }
+    }
+
+    @Test fun wrongKey() {
+        val e = v["envelopes"]!!.jsonArray[0].jsonObject.str("envelope")
+        assertThrows(WrongKeyException::class.java) { openPayload(ByteArray(32), e) }
+    }
+}
+
+class StreamsTest {
+    @Test fun roundTrip() = kotlinx.coroutines.runBlocking {
+        val key = generateKeyBytes()
+        val prefix = randomBytes(8)
+        for (size in listOf(0, 1, 7, 8, 9, 16, 17, 100)) {
+            val plain = randomBytes(size)
+            val ct = java.io.ByteArrayOutputStream()
+            var n = 0
+            encryptFile(plain.inputStream(), size.toLong(), key, prefix, 8) { i, c -> assertEquals(n++, i); ct.write(c) }
+            assertEquals(cipherSize(size.toLong(), 8), ct.size().toLong())
+            val meta = FileMeta("f", "application/octet-stream", size.toLong(), 8, b64encode(prefix))
+            val out = java.io.ByteArrayOutputStream()
+            decryptFile(ct.toByteArray().inputStream(), out, key, meta)
+            assertArrayEquals(plain, out.toByteArray())
+            if (size > 8) {
+                // Dropping the last chunk must not decrypt silently.
+                val cut = ct.toByteArray().copyOf(8 + 16)
+                val meta2 = meta.copy(size = 8)
+                assertThrows(WrongKeyException::class.java) {
+                    kotlinx.coroutines.runBlocking { decryptFile(cut.inputStream(), java.io.ByteArrayOutputStream(), key, meta2) }
+                }
+            }
+        }
+    }
+}
