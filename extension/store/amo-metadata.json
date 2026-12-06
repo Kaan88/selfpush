@@ -1,7 +1,22 @@
 {
-  "version": { "license": "MIT" },
-  "categories": { "firefox": ["other"] },
-  "summary": { "en-US": "Send notes, links and files between your browsers and phone through your own end-to-end encrypted relay." },
-  "homepage": { "en-US": "https://github.com/Kaan88/selfpush" },
-  "support_url": { "en-US": "https://github.com/Kaan88/selfpush/issues" }
+  "version": {
+    "license": "MIT"
+  },
+  "categories": {
+    "firefox": [
+      "other"
+    ]
+  },
+  "summary": {
+    "en-US": "Send notes, links and files between your browsers and phone through your own end-to-end encrypted relay."
+  },
+  "homepage": {
+    "en-US": "https://github.com/Kaan88/selfpush"
+  },
+  "support_url": {
+    "en-US": "https://github.com/Kaan88/selfpush/issues"
+  },
+  "description": {
+    "en-US": "selfpush is a self-hosted, open-source alternative to Pushbullet-style \"push to device\" apps.\n\nSend a note, the current tab, a link, an image address or a file from your browser to your phone or your other browsers, and receive pushes from them as desktop notifications.\n\n• End-to-end encrypted: everything is encrypted with AES-256-GCM on your device. Your relay only stores ciphertext, and the key never leaves your devices (pair them with a QR code).\n• Self-hosted: you run your own relay (a free Cloudflare Worker is enough) and sign in with your own OpenID Connect login provider. There is no selfpush account and no developer server.\n• Click a notification to copy a note, open a link or save a file.\n• Right-click to send the selected text, a link, an image or the page.\n• Files up to the relay's limit, uploaded in encrypted chunks.\n• History of the last 50 pushes in the popup.\n\nSetup: deploy the relay (see the project's README), open the extension's settings, enter your relay address, sign in, and create a key (first device) or paste/scan the pairing code from a device that is already paired.\n\nSource code and setup guide: https://github.com/Kaan88/selfpush"
+  }
 }
