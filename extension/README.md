@@ -63,7 +63,7 @@ Never commit credentials. Keep the JSON files outside the repo.
 npm run package
 
 # Chrome Web Store (API v2). JSON: {"client_id","client_secret","refresh_token","publisher_id"}
-CHROME_API_JSON=~/secrets/cws.json CHROME_ITEM_ID=<item id> npm run publish:chrome
+CHROME_API_JSON=~/secrets/cws.json CHROME_ITEM_ID=acgaopijhgoddifhdjgeekaajdfidlpc npm run publish:chrome
 #   --no-publish  only upload the draft
 
 # Firefox Add-ons (web-ext sign --channel=listed). JSON: {"issuer","secret"} from AMO API keys
