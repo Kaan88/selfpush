@@ -112,7 +112,7 @@ class Api(private val store: Store) {
         send("PUT", "/api/files/$fileId/parts/$part", data.toRequestBody("application/octet-stream".toMediaType()))
     }
 
-    suspend fun completeFile(fileId: String) { send("POST", "/api/files/$fileId/complete", null) }
+    suspend fun completeFile(fileId: String) { send("POST", "/api/files/$fileId/complete", "{}".toRequestBody(JSON_TYPE)) }
     suspend fun abortFile(fileId: String) { send("DELETE", "/api/files/$fileId", null) }
 
     /** Ciphertext stream; caller closes. Blocking. */
