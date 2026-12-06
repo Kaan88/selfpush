@@ -1,0 +1,7 @@
+{
+  "version": { "license": "MIT" },
+  "categories": { "firefox": ["other"] },
+  "summary": { "en-US": "Send notes, links and files between your browsers and phone through your own end-to-end encrypted relay." },
+  "homepage": { "en-US": "https://github.com/Kaan88/selfpush" },
+  "support_url": { "en-US": "https://github.com/Kaan88/selfpush/issues" }
+}

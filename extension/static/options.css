@@ -1,0 +1,11 @@
+main { max-width: 640px; margin: 24px auto; padding: 0 16px; }
+section { border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 16px; background: var(--card); }
+section input[type=text] { margin: 4px 0 8px; }
+.nowrap { flex-wrap: nowrap; }
+.nowrap input { margin: 0 !important; }
+label { display: block; margin-top: 8px; }
+details { margin: 8px 0; }
+#qr { display: block; margin: 8px 0; image-rendering: pixelated; background: #fff; padding: 8px; border-radius: 6px; }
+.devh { margin-top: 16px; }
+#devices { list-style: none; padding: 0; margin: 0; }
+#devices li { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border); }

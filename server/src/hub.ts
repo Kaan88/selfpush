@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./index";
 import { verifySso } from "./oidc";
 import { sendFcm } from "./fcm";
-import { sendUnifiedPush } from "./webpush";
+import { sendWebPush, createVapid, loadVapid, type Vapid } from "./webpush";
 
 const MAX_ENVELOPE = 64 * 1024;
 const MAX_FILE = 4 * 1024 ** 3; // 4 GiB
@@ -11,6 +11,7 @@ const UPLOAD_GRACE_MS = 24 * 3600 * 1000;
 const HOUR = 3600 * 1000;
 
 type Device = { id: string; name: string; kind: string; fcm_token: string | null; up_sub: string | null; created: number };
+type WebPushSub = { endpoint: string; p256dh: string; auth: string };
 type Push = { id: string; created: number; sender: string; target: string | null; envelope: string; file_id: string | null };
 type FileRow = { id: string; upload_id: string; size: number; completed: number; created: number };
 
@@ -44,7 +45,8 @@ export class Hub extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS file_parts (file_id TEXT NOT NULL, n INTEGER NOT NULL, etag TEXT NOT NULL,
         PRIMARY KEY (file_id, n));
     `);
-    // v2: UnifiedPush subscription (JSON {endpoint, p256dh, auth})
+    this.sql.exec("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
+    // v2: Web Push subscription (JSON {endpoint, p256dh, auth}): Google push or UnifiedPush
     if (!this.sql.exec("SELECT 1 FROM pragma_table_info('devices') WHERE name = 'up_sub'").toArray().length) {
       this.sql.exec("ALTER TABLE devices ADD COLUMN up_sub TEXT");
     }
@@ -53,6 +55,23 @@ export class Hub extends DurableObject<Env> {
       if ((await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + HOUR);
     });
   }
+
+  private vapid?: Vapid;
+  /** The relay's own VAPID key, created on first use and kept forever (rotating it breaks every phone's registration). */
+  private async getVapid(): Promise<Vapid> {
+    if (this.vapid) return this.vapid;
+    let row = this.sql.exec<{ v: string }>("SELECT v FROM kv WHERE k = 'vapid'").toArray()[0];
+    if (!row) {
+      const created = await createVapid();
+      this.sql.exec("INSERT OR IGNORE INTO kv (k, v) VALUES ('vapid', ?)", JSON.stringify(created));
+      row = this.sql.exec<{ v: string }>("SELECT v FROM kv WHERE k = 'vapid'").toArray()[0];
+    }
+    const { jwk, publicKey } = JSON.parse(row.v) as { jwk: JsonWebKey; publicKey: string };
+    return (this.vapid = await loadVapid(jwk, publicKey));
+  }
+
+  /** VAPID "sub": an https URL or mailto. The relay's own address is fine. */
+  private vapidSubject = "https://github.com/Kaan88/selfpush";
 
   private get retentionMs() {
     return (Number(this.env.RETENTION_DAYS) || 7) * 24 * HOUR;
@@ -82,7 +101,9 @@ export class Hub extends DurableObject<Env> {
     const m = req.method;
 
     // --- public config: lets a device find the login provider from the relay URL alone ---
-    if (m === "GET" && url.pathname === "/api/config") return json({ issuer: this.env.OIDC_ISSUER, retentionDays: Number(this.env.RETENTION_DAYS) || 7 });
+    if (m === "GET" && url.pathname === "/api/config") {
+      return json({ issuer: this.env.OIDC_ISSUER, retentionDays: Number(this.env.RETENTION_DAYS) || 7, vapidPublicKey: (await this.getVapid()).publicKey });
+    }
 
     // --- registration via SSO (no device auth) ---
     if (m === "POST" && url.pathname === "/api/devices") return this.register(req);
@@ -108,13 +129,14 @@ export class Hub extends DurableObject<Env> {
         return json(this.sql.exec("SELECT id, name, kind, created FROM devices ORDER BY created").toArray());
       }
       if (m === "PATCH" && p[2] === "me") {
-        const b = (await req.json()) as { name?: string; fcmToken?: string | null; unifiedPush?: { endpoint: string; p256dh: string; auth: string } | null };
+        const b = (await req.json()) as { name?: string; fcmToken?: string | null; webPush?: WebPushSub | null; unifiedPush?: WebPushSub | null };
         if (typeof b.name === "string" && b.name.trim()) this.sql.exec("UPDATE devices SET name = ? WHERE id = ?", b.name.trim().slice(0, 64), dev.id);
         if (b.fcmToken !== undefined) this.sql.exec("UPDATE devices SET fcm_token = ? WHERE id = ?", b.fcmToken, dev.id);
-        if (b.unifiedPush !== undefined) {
-          const up = b.unifiedPush;
+        const wp = b.webPush !== undefined ? b.webPush : b.unifiedPush; // "unifiedPush" = old name
+        if (wp !== undefined) {
+          const up = wp;
           if (up && !(typeof up.endpoint === "string" && up.endpoint.startsWith("https://") && typeof up.p256dh === "string" && typeof up.auth === "string")) {
-            return err(400, "bad unifiedPush");
+            return err(400, "bad webPush");
           }
           this.sql.exec("UPDATE devices SET up_sub = ? WHERE id = ?", up ? JSON.stringify(up) : null, dev.id);
         }
@@ -177,7 +199,7 @@ export class Hub extends DurableObject<Env> {
       const f = this.sql.exec<FileRow>("SELECT * FROM files WHERE id = ?", b.fileId).toArray()[0];
       if (!f?.completed) return err(400, "file not uploaded");
     }
-    const push: Push = { id: randomId(12), created: Date.now(), sender: dev.id, target, envelope: b.envelope, file_id: b.fileId ?? null };
+    const push: Push = { id: randomId(12), created: this.nextCreated(), sender: dev.id, target, envelope: b.envelope, file_id: b.fileId ?? null };
     this.sql.exec(
       "INSERT INTO pushes (id, created, sender, target, envelope, file_id) VALUES (?, ?, ?, ?, ?, ?)",
       push.id, push.created, push.sender, push.target, push.envelope, push.file_id,
@@ -187,6 +209,12 @@ export class Hub extends DurableObject<Env> {
     return json(push, 201);
   }
 
+  /** Strictly increasing ms timestamps, so "?since=<created>" catch-up never skips a push. */
+  private nextCreated(): number {
+    const last = this.sql.exec<{ m: number | null }>("SELECT MAX(created) AS m FROM pushes").one().m ?? 0;
+    return Math.max(Date.now(), last + 1);
+  }
+
   private async notifyAndroid(push: Push) {
     const sa = this.env.FCM_SERVICE_ACCOUNT;
     const targets = this.sql
@@ -194,9 +222,9 @@ export class Hub extends DurableObject<Env> {
       .toArray();
     await Promise.all(targets.map(async (d) => {
       try {
-        // UnifiedPush wins when the device registered one (Google-free build).
+        // Web Push (Google push without Firebase, or UnifiedPush) wins over a custom-build FCM token.
         if (d.up_sub) {
-          if (!(await sendUnifiedPush(d.up_sub, push.id))) this.sql.exec("UPDATE devices SET up_sub = NULL WHERE id = ?", d.id);
+          if (!(await sendWebPush(d.up_sub, push.id, await this.getVapid(), this.vapidSubject))) this.sql.exec("UPDATE devices SET up_sub = NULL WHERE id = ?", d.id);
         } else if (d.fcm_token && sa) {
           if (!(await sendFcm(sa, d.fcm_token, push.id))) this.sql.exec("UPDATE devices SET fcm_token = NULL WHERE id = ?", d.id);
         }

@@ -18,3 +18,19 @@ if (pt[pt.length - 1] !== 2) throw new Error("bad padding delimiter");
 const text = pt.subarray(0, pt.length - 1).toString();
 if (text !== '{"pushId":"abc"}') throw new Error("mismatch: " + text);
 console.log("webpush round-trip OK");
+
+// VAPID: sendWebPush must send a valid ES256 JWT signed by the relay key, aud = endpoint origin.
+import { createVapid, loadVapid, sendWebPush } from "../src/webpush.ts";
+const v = await createVapid();
+let captured: Headers | undefined;
+globalThis.fetch = (async (_u: string, init: RequestInit) => { captured = new Headers(init.headers); return new Response(null, { status: 201 }); }) as typeof fetch;
+const sub = JSON.stringify({ endpoint: "https://fcm.googleapis.com/fcm/send/tok", p256dh: b64u(ua.getPublicKey()), auth: b64u(auth) });
+await sendWebPush(sub, "abc", await loadVapid(v.jwk, v.publicKey), "https://github.com/Kaan88/selfpush");
+const m = captured!.get("Authorization")!.match(/^vapid t=([^.]+)\.([^.]+)\.([^,]+), k=(.+)$/)!;
+if (m[4] !== v.publicKey) throw new Error("k mismatch");
+const claims = JSON.parse(Buffer.from(m[2], "base64url").toString());
+if (claims.aud !== "https://fcm.googleapis.com") throw new Error("aud " + claims.aud);
+const pub = await crypto.subtle.importKey("raw", Buffer.from(v.publicKey, "base64url"), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+const ok = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, pub, Buffer.from(m[3], "base64url"), new TextEncoder().encode(`${m[1]}.${m[2]}`));
+if (!ok || captured!.get("Urgency") !== "high") throw new Error("vapid signature invalid");
+console.log("vapid JWT OK");

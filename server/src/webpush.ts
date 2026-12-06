@@ -1,4 +1,7 @@
-// UnifiedPush delivery: RFC 8291 (Web Push message encryption, aes128gcm, RFC 8188).
+// Web Push delivery: RFC 8291 encryption (aes128gcm, RFC 8188) + RFC 8292 VAPID.
+// Works for Google's push service (endpoint fcm.googleapis.com/fcm/send/<token>, registered by the
+// app through Play services with this relay's VAPID key as sender, no Firebase project) and for
+// UnifiedPush distributors.
 // The message itself is only {"pushId": "..."}; real content stays E2E encrypted.
 
 const enc = new TextEncoder();
@@ -45,14 +48,52 @@ export async function encryptWebPush(sub: UpSubscription, plaintext: Uint8Array)
   return concat(header, ct);
 }
 
+function b64url(bytes: Uint8Array): string {
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+export interface Vapid { publicKey: string /* base64url, 65-byte point */; privateKey: CryptoKey }
+
+/** Creates a new VAPID key pair; returns the private JWK (to store) and the public key. */
+export async function createVapid(): Promise<{ jwk: JsonWebKey; publicKey: string }> {
+  const kp = (await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"])) as CryptoKeyPair;
+  const jwk = (await crypto.subtle.exportKey("jwk", kp.privateKey)) as JsonWebKey;
+  const pub = new Uint8Array((await crypto.subtle.exportKey("raw", kp.publicKey)) as ArrayBuffer);
+  return { jwk, publicKey: b64url(pub) };
+}
+export async function loadVapid(jwk: JsonWebKey, publicKey: string): Promise<Vapid> {
+  const privateKey = await crypto.subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  return { publicKey, privateKey };
+}
+
+async function vapidHeader(endpoint: string, vapid: Vapid, subject: string): Promise<string> {
+  const header = b64url(enc.encode(JSON.stringify({ typ: "JWT", alg: "ES256" })));
+  const claims = b64url(enc.encode(JSON.stringify({
+    aud: new URL(endpoint).origin,
+    exp: Math.floor(Date.now() / 1000) + 12 * 3600,
+    sub: subject,
+  })));
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, vapid.privateKey, enc.encode(`${header}.${claims}`)));
+  return `vapid t=${header}.${claims}.${b64url(sig)}, k=${vapid.publicKey}`;
+}
+
 /** Returns false if the endpoint is gone (caller should forget it). */
-export async function sendUnifiedPush(subJson: string, pushId: string): Promise<boolean> {
+export async function sendWebPush(subJson: string, pushId: string, vapid: Vapid, subject: string): Promise<boolean> {
   const sub = JSON.parse(subJson) as UpSubscription;
   const body = await encryptWebPush(sub, enc.encode(JSON.stringify({ pushId })));
   const res = await fetch(sub.endpoint, {
     method: "POST",
-    headers: { "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", TTL: "86400", Urgency: "high" },
+    headers: {
+      Authorization: await vapidHeader(sub.endpoint, vapid, subject),
+      "Content-Encoding": "aes128gcm",
+      "Content-Type": "application/octet-stream",
+      TTL: "86400",
+      Urgency: "high",
+    },
     body,
   });
+  if (!res.ok) console.error("webpush", res.status, await res.text().catch(() => ""));
   return !(res.status === 404 || res.status === 410);
 }

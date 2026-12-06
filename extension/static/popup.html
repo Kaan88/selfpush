@@ -1,0 +1,36 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>selfpush</title>
+  <link rel="stylesheet" href="common.css">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div id="setup" class="hidden pad">
+    <p>selfpush is not set up yet<span id="setupReason"></span>.</p>
+    <button id="openOptions" class="primary">Open settings</button>
+  </div>
+  <div id="main" class="hidden">
+    <div class="pad">
+      <div class="row head">
+        <strong>selfpush</strong>
+        <select id="target" title="Send to"><option value="">All devices</option></select>
+        <button id="settings" title="Settings" aria-label="Settings">&#9881;</button>
+      </div>
+      <textarea id="note" placeholder="Type a note…"></textarea>
+      <div class="row actions">
+        <button id="sendNote" class="primary">Send note</button>
+        <button id="sendTab">Send this tab</button>
+        <button id="pickFile">Send file…</button>
+        <input id="file" type="file" class="hidden">
+      </div>
+      <div id="progressBox" class="hidden"><progress id="progress" max="1" value="0"></progress><span id="progressText" class="muted"></span></div>
+      <div id="status" class="muted"></div>
+    </div>
+    <ul id="history"></ul>
+    <p id="empty" class="muted pad hidden">No pushes yet.</p>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

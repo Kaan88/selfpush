@@ -15,7 +15,6 @@ provider (for example Stalwart mail server, Authentik or Keycloak).
 - Node.js 20 or newer, and git.
 - An OpenID Connect provider you control that knows your email address. Stalwart's
   built-in OAuth/OIDC server works.
-- For the Android app (later): a free Firebase project, used only to wake the phone.
 
 ## 1. Get the code
 
@@ -97,30 +96,35 @@ curl https://selfpush.<your-subdomain>.workers.dev/health   # → ok
 Settings → Domains & Routes** and add something like `push.example.com`.
 The domain must be on Cloudflare.
 
-## 7. Android notifications (Firebase)
+## 7. Phone notifications
 
-*Needed once the Android app is released.*
+Nothing to set up. The relay creates its own Web Push (VAPID) key on first use, and the
+Android app registers with Google’s push service using that key, without Firebase. This
+is the same mechanism browsers use for web notifications. Google only ever sees an encrypted
+wake-up containing a message ID.
 
-1. Create a project at <https://console.firebase.google.com> and add an Android app
-   with the package name given in the Android section.
-2. Go to **Project settings → Service accounts → Generate new private key**. This
-   downloads a JSON file.
-3. Store it as a Worker secret, then delete the file:
-   ```sh
-   npx wrangler secret put FCM_SERVICE_ACCOUNT < service-account.json
-   ```
-
-Firebase only receives a message ID that wakes the phone. It never sees the content.
+On phones without Google Play services, the app can use a UnifiedPush distributor
+(such as ntfy) or keep its own connection instead.
 
 ## 8. Browser extension
 
-*Coming soon.* You will install it from the Chrome Web Store or Firefox Add-ons, enter
-your relay address, and sign in. Redirect URIs to add to your OIDC client in step 4:
+Install it from the Chrome Web Store or Firefox Add-ons, or build it yourself
+(`extension/README.md`). Then open the extension's settings page:
 
-- Chrome / Edge: `https://<extension-id>.chromiumapp.org/`
-- Firefox: `https://<id>.extensions.allizom.org/`
+1. **Relay:** enter your relay address (`https://selfpush.<you>.workers.dev`), or paste a
+   `selfpush://pair?…` code from a paired device. Allow access to the site when asked.
+2. **Sign in:** allow access to your login provider, then log in. If your provider supports
+   dynamic client registration (Stalwart does), there's nothing to configure. Otherwise create
+   a public OIDC client (no secret, PKCE, scope `openid`) with the redirect URL shown in the
+   settings page under "Provider without dynamic client registration?", and enter its client ID:
+   - Chrome / Edge: `https://<extension-id>.chromiumapp.org/`
+   - Firefox: `https://<id>.extensions.allizom.org/`
+3. **Key:** on your first device, click *This is my first device*. On every other device paste
+   (or, on the phone, scan) the pairing code from *Show pairing code* on a paired device.
 
-The extension's settings page will show the exact values.
+The settings page also lists your devices (revoke) and lets you sign out. Click the toolbar
+icon to send a note, the current tab or a file; right-click a selection, link, image or page to
+send it.
 
 ## 9. Android app
 

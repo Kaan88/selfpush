@@ -1,0 +1,74 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>selfpush settings</title>
+  <link rel="stylesheet" href="common.css">
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+<main>
+  <h1>selfpush</h1>
+  <p id="banner" class="error hidden"></p>
+
+  <section id="secRelay">
+    <h2>1. Relay</h2>
+    <label for="relay">Relay URL, or a <code>selfpush://pair?…</code> pairing code</label>
+    <div class="row nowrap">
+      <input id="relay" type="text" placeholder="https://selfpush.example.workers.dev" spellcheck="false">
+      <button id="connect" class="primary">Connect</button>
+    </div>
+    <p id="relayInfo" class="muted"></p>
+  </section>
+
+  <section id="secLogin" class="hidden">
+    <h2>2. Sign in</h2>
+    <p class="muted">Login provider: <code id="issuer"></code></p>
+    <label for="deviceName">Name of this browser</label>
+    <input id="deviceName" type="text" maxlength="64">
+    <details>
+      <summary class="muted">Provider without dynamic client registration?</summary>
+      <p class="muted">Create a public OIDC client (no secret, PKCE) with this redirect URL:</p>
+      <p><code id="redirect"></code></p>
+      <label for="clientId">Client ID (leave empty to register automatically)</label>
+      <input id="clientId" type="text" spellcheck="false">
+    </details>
+    <div class="row"><button id="login" class="primary">Sign in</button></div>
+    <p id="loginInfo" class="muted"></p>
+  </section>
+
+  <section id="secKey" class="hidden">
+    <h2>3. Encryption key</h2>
+    <p class="muted">All pushes are end-to-end encrypted with a key that only your devices know.</p>
+    <div class="row">
+      <button id="genKey">This is my first device (create a key)</button>
+    </div>
+    <label for="pairUri">…or paste the pairing code from a paired device</label>
+    <div class="row nowrap">
+      <input id="pairUri" type="text" placeholder="selfpush://pair?server=…&amp;key=…" spellcheck="false">
+      <button id="useKey">Use key</button>
+    </div>
+    <p id="keyInfo" class="muted"></p>
+  </section>
+
+  <section id="secReady" class="hidden">
+    <h2>Connected</h2>
+    <p class="muted">Relay: <code id="readyRelay"></code></p>
+    <div class="row">
+      <button id="showPair">Show pairing code</button>
+      <button id="changeKey">Change key…</button>
+      <button id="signOut" class="danger">Sign out</button>
+    </div>
+    <div id="pairBox" class="hidden">
+      <p class="muted">Scan with the selfpush app, or paste the text into another browser. Anyone with this code can read your pushes.</p>
+      <img id="qr" alt="Pairing QR code">
+      <p><code id="pairText"></code></p>
+      <button id="copyPair">Copy</button>
+    </div>
+    <h2 class="devh">Devices</h2>
+    <ul id="devices"></ul>
+  </section>
+</main>
+<script src="options.js"></script>
+</body>
+</html>

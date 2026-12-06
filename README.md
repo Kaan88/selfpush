@@ -30,7 +30,7 @@ See **[docs/cloudflare-setup.md](docs/cloudflare-setup.md)**.
 ```
  Android app ──HTTPS──► Cloudflare Worker ──► Durable Object (devices, encrypted pushes)
      ▲                                          │ WebSocket
-     └── FCM wake-up (push ID only)             ▼
+     └── Web Push wake-up (push ID only)        ▼
                                    R2 (encrypted file chunks)   Browser extensions
 ```
 

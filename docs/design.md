@@ -9,7 +9,7 @@ end-to-end encrypted; the relay only stores ciphertext and deletes it after a TT
 ```
  Android app ──HTTPS──► Cloudflare Worker ──► Durable Object "Hub" (SQLite: devices, pushes)
      ▲                      │                    │  WebSocket fan-out (hibernating)
-     └── FCM data msg ◄─────┘                    ▼
+     └── Web Push wake-up ◄──┘                  ▼
                                     R2 bucket (encrypted file chunks, multipart)
  Browser extension ◄──WebSocket── Hub
 ```
@@ -18,7 +18,7 @@ end-to-end encrypted; the relay only stores ciphertext and deletes it after a TT
   state for the single user. Kept free of CF-specific logic where cheap, so a Node/Docker
   self-hosted port stays possible later (not a goal for v1).
 - **extension/** – MV3 extension (Chrome, Edge, Firefox).
-- **android/** – Kotlin app: share target, FCM receive, auto clipboard copy.
+- **android/** – Kotlin app: share target, Web Push wake-ups via Google push without Firebase, auto clipboard copy.
 
 ## Auth — SSO via any OpenID Connect provider (tested target: Stalwart)
 
@@ -48,7 +48,9 @@ end-to-end encrypted; the relay only stores ciphertext and deletes it after a TT
   Ciphertext chunk = plaintext + 16-byte tag. Each encrypted chunk = one R2 multipart part
   (R2 requires equal part sizes except the last, ≥5 MiB — satisfied).
   The AAD flag + index-based IV prevent reordering and truncation.
-- FCM messages carry only `{pushId}`; the phone fetches and decrypts.
+- Phone wake-ups (Web Push, RFC 8291 + VAPID) carry only `{pushId}`; the phone fetches and decrypts.
+
+The authoritative client contract is **[protocol.md](protocol.md)**; the table below is a summary.
 
 ## API (all `Authorization: Bearer <deviceToken>` unless noted)
 
@@ -56,7 +58,7 @@ end-to-end encrypted; the relay only stores ciphertext and deletes it after a TT
 |---|---|---|
 | POST | /api/devices | no device auth; `{ssoAccessToken, name, kind}` (kind: browser or android) → `{id, token}` |
 | GET | /api/devices | list |
-| PATCH | /api/devices/me | `{name?, fcmToken?}` |
+| PATCH | /api/devices/me | `{name?, webPush?}` (see protocol.md) |
 | DELETE | /api/devices/:id | revoke |
 | POST | /api/pushes | `{target?: deviceId, envelope, fileId?}` → push |
 | GET | /api/pushes?since=ms | history (non-expired) |
@@ -82,10 +84,10 @@ parts are 8 MiB.
 ## Milestones
 
 1. Server: devices, pushes, WS, retention, chunked files, SSO. ✅
-2. Shared crypto spec + test vectors (TS + Kotlin).
+2. Shared crypto spec + test vectors (TS + Kotlin). ✅ (docs/protocol.md, spec/)
 3. Extension: QR pairing, popup send, notifications, copy, downloads, context menus.
-4. Android: pairing scan, FCM receive + clipboard copy, share target, file download.
+4. Android: pairing scan, Web Push receive (Google push, no Firebase) + clipboard copy, share target, file download.
 5. Polish: device targeting, QS tile, history UI.
-6. UnifiedPush (ntfy) as an alternative to FCM, for a Google-free build.
+6. Fallbacks for phones without Play services: UnifiedPush, or a direct connection.
 7. F-Droid submission (they want ~3 months of active maintenance first).
 8. Docker/Node self-hosted server (not before the first release).

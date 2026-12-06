@@ -9,7 +9,8 @@ pass them in its unit tests).
 The user enters the **relay URL** (e.g. `https://selfpush.example.workers.dev`), or scans a
 pairing QR code that contains it.
 
-1. `GET {relay}/api/config` (no auth) → `{ "issuer": "https://mail.example.com", "retentionDays": 7 }`
+1. `GET {relay}/api/config` (no auth) → `{ "issuer": "https://mail.example.com", "retentionDays": 7, "vapidPublicKey": "<base64url P-256 point>" }`.
+   The VAPID key is created by the relay on first use and never changes.
 2. `GET {issuer}/.well-known/openid-configuration` → `authorization_endpoint`,
    `token_endpoint`, `registration_endpoint` (optional).
 3. **Client ID.** If `registration_endpoint` exists, register once and cache the
@@ -42,21 +43,25 @@ pairing QR code that contains it.
    - The extension shows the QR code in its options page (behind a "Show pairing code"
      click). Android shows it in settings too, so a phone can pair a new browser.
    - Both clients also allow pasting the pairing URI as text.
+7. **Host permissions (extension).** The relay origin and the issuer's endpoint origins
+   (discovery, registration, token) need optional host permissions, requested on a user click.
 
 All later API calls use `Authorization: Bearer <device token>`. A `401` means the device was
-revoked, so clear credentials and show sign-in again.
+revoked, so clear credentials and show sign-in again. A revoked device's WebSocket is closed
+with code `4001`. Browsers can't see a 401 on the WebSocket handshake, so do an HTTP catch-up
+before each reconnect.
 
 ## 2. API
 
 | Method | Path | Body / result |
 |---|---|---|
 | GET | `/api/devices` | `[{id, name, kind, created}]` |
-| PATCH | `/api/devices/me` | `{name?, fcmToken?: string\|null, unifiedPush?: {endpoint, p256dh, auth}\|null}` |
+| PATCH | `/api/devices/me` | `{name?, webPush?: {endpoint, p256dh, auth}\|null, fcmToken?: string\|null}` (`unifiedPush` is accepted as an old name for `webPush`) |
 | DELETE | `/api/devices/:id` (or `me`) | revoke |
 | POST | `/api/pushes` | `{target?: deviceId\|null, envelope, fileId?}` → push (201) |
 | GET | `/api/pushes?since=<ms>` | pushes visible to this device, oldest first, max 500 |
 | GET | `/api/pushes/:id` | one push (used after a phone wake-up) |
-| DELETE | `/api/pushes/:id` | deletes the push and its file everywhere |
+| DELETE | `/api/pushes/:id` | deletes the push and its file everywhere (any of the user's devices may delete any push) |
 | POST | `/api/files` | `{size}` (total **ciphertext** bytes) → `{fileId}` |
 | PUT | `/api/files/:id/parts/:n` | raw body = encrypted chunk `n-1` (parts are **1-based**) |
 | POST | `/api/files/:id/complete` | after all parts are uploaded |
@@ -66,6 +71,11 @@ revoked, so clear credentials and show sign-in again.
 A push object looks like `{id, created (ms), sender (deviceId), target, envelope, file_id}`.
 A push is visible to a device when `target` is null, or equals that device, or the device
 sent it. Clients ignore pushes they sent when deciding whether to notify.
+
+`created` is strictly increasing (unique per push), so `?since=<last created>` never skips one.
+
+Limits: envelope ≤ 64 KiB (base64 text); file ≤ 4 GiB of ciphertext; each part > 0 bytes and
+≤ 64 MiB; at most 10,000 parts.
 
 Ciphertext size of a file with plaintext size `S` and chunk size `C`:
 `S + 16 * ceil(S / C)` (a 0-byte file is one empty chunk of 16 bytes).
@@ -79,16 +89,24 @@ once.
   Send the text `ping` every 20 s (the server answers `pong`); this also keeps an MV3
   service worker alive. On close, reconnect with backoff (1 s → 30 s), then catch up with
   `GET /api/pushes?since=<last created>`.
-- **Android:** wake-ups via **UnifiedPush** (any distributor, e.g. the ntfy app).
-  Register, then send `PATCH /api/devices/me` with `unifiedPush` =
-  `{endpoint, p256dh, auth}` (Web Push keys, base64url). The relay sends an RFC 8291
-  encrypted body `{"pushId":"..."}`. Fetch `GET /api/pushes/:id`, then decrypt. Also catch
-  up with `?since=` when the app opens.
-  - **Fallback** when no distributor is installed: an opt-in foreground service holding
-    the same WebSocket as the browser (with a permanent notification).
-  - Firebase (FCM) is deliberately not used: FCM tokens only work with the publisher's
-    Firebase project, which self-hosters don't have. `fcmToken` stays in the API for
-    custom builds.
+- **Android:** wake-ups go through **Google's push service, without Firebase**. This is
+  the same route Chrome uses for Web Push: no Firebase project and no Google library, so
+  F-Droid accepts it.
+  1. Register with Play services: send `com.google.android.c2dm.intent.REGISTER` to
+     `com.google.android.gms` with sender = `vapidPublicKey` (base64url, no padding) and a
+     subtype `wp:<applicationId>#<uuid>`. The reply broadcast carries the token.
+  2. The endpoint is `https://fcm.googleapis.com/fcm/send/<token>`. Generate a P-256 key pair
+     and a 16-byte auth secret on the phone, then send
+     `PATCH /api/devices/me {"webPush":{"endpoint","p256dh","auth"}}` (base64url).
+  3. The relay sends Web Push (RFC 8291 aes128gcm, RFC 8292 VAPID, `Urgency: high`, so it
+     arrives during Doze). The `c2dm.intent.RECEIVE` broadcast carries `rawData`; decrypt it
+     to `{"pushId":"..."}`, fetch `GET /api/pushes/:id`, then decrypt the envelope.
+  4. Catch up with `?since=` whenever the app opens.
+
+  Working reference: Kaan88/kweb-mail-for-stalwart (`GoogleRegistration.kt`).
+  - **Fallbacks**, only without Play services: UnifiedPush (same `webPush` field) if a
+    distributor is installed, otherwise an opt-in foreground service holding the WebSocket.
+  - `fcmToken` (Firebase SDK) is only for custom builds with their own Firebase project.
 
 ## 4. Encryption
 
