@@ -15,7 +15,7 @@ if (!credPath || !itemId) {
   console.error("Set CHROME_API_JSON (path to credentials JSON) and CHROME_ITEM_ID.");
   process.exit(1);
 }
-const cred = JSON.parse(readFileSync(credPath, "utf8"));
+const cred = JSON.parse(readFileSync(credPath, "utf8").replace(/^﻿/, ""));
 for (const k of ["client_id", "client_secret", "refresh_token", "publisher_id"]) {
   if (!cred[k]) { console.error(`${credPath} is missing "${k}"`); process.exit(1); }
 }

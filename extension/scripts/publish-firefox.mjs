@@ -9,7 +9,7 @@ import { join } from "node:path";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const credPath = process.env.AMO_API_JSON;
 if (!credPath) { console.error("Set AMO_API_JSON (path to {issuer, secret})."); process.exit(1); }
-const cred = JSON.parse(readFileSync(credPath, "utf8"));
+const cred = JSON.parse(readFileSync(credPath, "utf8").replace(/^﻿/, ""));
 if (!cred.issuer || !cred.secret) { console.error(`${credPath} needs "issuer" and "secret"`); process.exit(1); }
 
 const bin = join(root, "node_modules", ".bin", process.platform === "win32" ? "web-ext.cmd" : "web-ext");
