@@ -3,6 +3,7 @@ package io.github.kaan88.selfpush.work
 import android.content.Context
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.Data
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
@@ -19,7 +20,11 @@ class FetchWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
         val app = applicationContext as App
         val id = inputData.getString("id")
         return try {
-            if (id != null) app.handler.fetchAndHandle(id) else app.handler.catchUp()
+            when {
+                inputData.getBoolean("pair", false) -> app.pairingRequests.refresh(notify = true)
+                id != null -> app.handler.fetchAndHandle(id)
+                else -> app.handler.catchUp()
+            }
             Result.success()
         } catch (e: UnauthorizedException) {
             Result.failure()
@@ -31,12 +36,17 @@ class FetchWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
     }
 
     companion object {
-        fun enqueue(ctx: Context, id: String?) {
+        fun enqueue(ctx: Context, id: String?) =
+            enqueue(ctx, "fetch-${id ?: "catchup"}", workDataOf("id" to id))
+
+        fun enqueuePair(ctx: Context) = enqueue(ctx, "fetch-pair", workDataOf("pair" to true))
+
+        private fun enqueue(ctx: Context, name: String, data: Data) {
             val req = OneTimeWorkRequestBuilder<FetchWorker>()
-                .setInputData(workDataOf("id" to id))
+                .setInputData(data)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
-            WorkManager.getInstance(ctx).enqueueUniqueWork("fetch-${id ?: "catchup"}", ExistingWorkPolicy.KEEP, req)
+            WorkManager.getInstance(ctx).enqueueUniqueWork(name, ExistingWorkPolicy.KEEP, req)
         }
     }
 }

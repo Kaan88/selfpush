@@ -1,5 +1,6 @@
 // Generates spec/vectors.json with fixed keys/IVs. Run: node spec/make-vectors.ts
 import { writeFileSync } from "node:fs";
+import { createCipheriv, createECDH, createHash, hkdfSync } from "node:crypto";
 import { importKey, sealPayload, sealChunk, b64encode, pairingUri, type Payload } from "./crypto.ts";
 
 const hex = (s: string) => Uint8Array.from(s.match(/../g)!.map((h) => parseInt(h, 16)));
@@ -27,10 +28,40 @@ for (let i = 0, off = 0; off < plain.length; i++, off += 8) {
   chunks.push({ index: i, isLast, plainB64: b64encode(plain.subarray(off, off + 8)), cipherB64: b64encode(await sealChunk(key, prefix, i, isLast, plain.subarray(off, off + 8))) });
 }
 
+// Approve-to-pair fixture generated independently of the extension's WebCrypto.
+const newDevice = createECDH("prime256v1");
+const approver = createECDH("prime256v1");
+newDevice.setPrivateKey(Buffer.from([1]));
+approver.setPrivateKey(Buffer.from([14])); // Exercises a leading zero and an unsigned SHA-256 word.
+const newPub = newDevice.getPublicKey();
+const approverPub = approver.getPublicKey();
+const shared = newDevice.computeSecret(approverPub);
+const pairKey = Buffer.from(hkdfSync("sha256", shared, Buffer.alloc(32), "selfpush-pair-v1", 32));
+const sas = createHash("sha256").update("selfpush-pair-sas").update(newPub).update(approverPub).digest();
+const check = (sas.readUInt32BE(0) % 1_000_000).toString().padStart(6, "0");
+const id = Buffer.from("00112233445566778899aabbccddeeff", "hex").toString("base64url");
+const iv = Buffer.from("d0d1d2d3d4d5d6d7d8d9dadb", "hex");
+const cipher = createCipheriv("aes-256-gcm", pairKey, iv);
+cipher.setAAD(Buffer.from(id));
+const box = Buffer.concat([iv, cipher.update(keyBytes), cipher.final(), cipher.getAuthTag()]).toString("base64url");
+
 writeFileSync(new URL("./vectors.json", import.meta.url), JSON.stringify({
   keyHex: "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
   envelopes,
   file: { noncePrefixHex: "0102030405060708", chunkSize: 8, plainB64: b64encode(plain), chunks },
   pairing: { server: "https://relay.example.com", uri: pairingUri("https://relay.example.com", keyBytes) },
+  approvePairing: {
+    id,
+    newPrivateHex: newDevice.getPrivateKey().toString("hex").padStart(64, "0"),
+    approverPrivateHex: approver.getPrivateKey().toString("hex").padStart(64, "0"),
+    newPub: newPub.toString("base64url"),
+    approverPub: approverPub.toString("base64url"),
+    commit: createHash("sha256").update(newPub).digest("base64url"),
+    checkCode: check.slice(0, 3) + " " + check.slice(3),
+    sharedHex: shared.toString("hex"),
+    pairKeyHex: pairKey.toString("hex"),
+    ivHex: iv.toString("hex"),
+    box,
+  },
 }, null, 2) + "\n");
 console.log("wrote spec/vectors.json");

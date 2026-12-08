@@ -1,6 +1,6 @@
 import qrcode from "qrcode-generator";
-import { Api, fetchConfig, normalizeRelay, registerDevice } from "./api.ts";
-import { b64decode, b64encode, generateKeyBytes, pairingUri, parsePairingUri } from "./crypto.ts";
+import { Api, HttpError, fetchConfig, normalizeRelay, registerDevice } from "./api.ts";
+import { b64decode, b64encode, derivePairKey, generateKeyBytes, generatePairKeys, openPairBox, pairCheckCode, pairCommit, pairingUri, parsePairingUri } from "./crypto.ts";
 import { discover, login, LOOPBACK_ORIGIN, LOOPBACK_REDIRECT, mayNeedLoopback, originsOf, redirectUrl } from "./oidc.ts";
 import { defaultDeviceName, ext } from "./platform.ts";
 import type { Msg } from "./push.ts";
@@ -140,6 +140,127 @@ $<HTMLButtonElement>("useKey").onclick = (ev) => guarded(ev.currentTarget as HTM
   await setKey(p.key);
 });
 
+interface NewPair {
+  api: Api;
+  id: string;
+  expires: number;
+  deviceId: string | undefined;
+  pub: string;
+  privateKey: CryptoKey;
+  commit: string;
+  approverPub?: string;
+  key?: CryptoKey;
+}
+let pairing: NewPair | undefined;
+let pairTimer: ReturnType<typeof setInterval> | undefined;
+let pairBusy = false;
+let pairCancelling = false;
+const waitingForApproval = "Open selfpush on your phone or another browser and approve this device";
+
+function setPairControls(active: boolean) {
+  for (const id of ["startPair", "genKey", "useKey"]) $<HTMLButtonElement>(id).disabled = active;
+  show("cancelPair", active);
+}
+
+function finishPair(message: string, error = false) {
+  pairing = undefined;
+  clearInterval(pairTimer);
+  setPairControls(false);
+  info("pairInfo", message, error);
+  show("pairInfo", !!message);
+}
+
+async function pollPair() {
+  const p = pairing;
+  if (!p || pairBusy || pairCancelling) return;
+  pairBusy = true;
+  try {
+    if (Date.now() >= p.expires) { finishPair("Pairing request expired.", true); return; }
+    const request = await p.api.getPair(p.id);
+    if (pairing !== p || pairCancelling) return;
+    if (request.id !== p.id || request.commit !== p.commit) throw new Error("Pairing request changed.");
+    if (request.state === "waiting") return;
+    if (!request.approverPub || (p.approverPub && p.approverPub !== request.approverPub)) throw new Error("Approver key changed.");
+    p.approverPub = request.approverPub;
+    p.key ??= await derivePairKey(p.privateKey, p.approverPub);
+    if (request.state === "accepted") {
+      await p.api.changePair(p.id, "reveal", p.pub);
+    } else if (request.newPub !== p.pub) {
+      throw new Error("New device key changed.");
+    }
+    const code = await pairCheckCode(p.pub, p.approverPub);
+    info("pairInfo", `Check code: ${code}`);
+    if (request.state !== "done") return;
+    if (!request.box) throw new Error("Pairing key was missing.");
+    const raw = await openPairBox(p.key, p.id, request.box);
+    const s = await getSettings();
+    if (pairing !== p || pairCancelling) return;
+    if (!s.token || s.relay !== p.api.relay || s.deviceId !== p.deviceId || s.key) {
+      finishPair("This browser's setup changed.", true);
+      return;
+    }
+    $<HTMLButtonElement>("cancelPair").disabled = true;
+    try { await setKey(raw); } finally { $<HTMLButtonElement>("cancelPair").disabled = false; }
+    finishPair("");
+    show("paired", true);
+    await p.api.deletePair(p.id).catch((e) => console.warn("selfpush: pairing cleanup", e));
+  } catch (e) {
+    if (pairing !== p || pairCancelling) return;
+    if (e instanceof HttpError && e.status === 404) finishPair("Pairing request was rejected, cancelled or expired.", true);
+    else if (e instanceof HttpError && e.status === 401) finishPair(e.message, true);
+    else if (!(e instanceof HttpError && e.status === 409)) info("pairInfo", (e as Error).message, true);
+  } finally {
+    pairBusy = false;
+  }
+}
+
+$("startPair").onclick = async () => {
+  if (pairing || pairBusy) return;
+  pairBusy = true;
+  setPairControls(true);
+  $<HTMLButtonElement>("cancelPair").disabled = true;
+  $("keyInfo").textContent = "";
+  info("pairInfo", "Creating pairing request…");
+  try {
+    const s = await getSettings();
+    const api = Api.from(s);
+    const name = (await api.devices()).find((d) => d.id === s.deviceId)?.name || defaultDeviceName();
+    const keys = await generatePairKeys();
+    const commit = await pairCommit(keys.pub);
+    const { id, expires } = await api.createPair(commit, name);
+    pairing = { api, id, expires, deviceId: s.deviceId, commit, ...keys };
+    info("pairInfo", waitingForApproval);
+    pairTimer = setInterval(() => void pollPair(), 2000);
+  } catch (e) {
+    finishPair((e as Error).message, true);
+  } finally {
+    pairBusy = false;
+    $<HTMLButtonElement>("cancelPair").disabled = false;
+  }
+  void pollPair();
+};
+
+$<HTMLButtonElement>("cancelPair").onclick = async (ev) => {
+  const p = pairing;
+  if (!p) return;
+  const button = ev.currentTarget as HTMLButtonElement;
+  pairCancelling = true;
+  button.disabled = true;
+  try {
+    await p.api.deletePair(p.id);
+    finishPair("");
+  } catch (e) {
+    info("pairInfo", (e as Error).message, true);
+  } finally {
+    pairCancelling = false;
+    button.disabled = false;
+  }
+};
+
+ext.runtime.onMessage.addListener((msg) => {
+  if (msg?.type === "pair" && pairing && msg.id === pairing.id) void pollPair();
+});
+
 // ---- ready ----
 $<HTMLButtonElement>("showPair").onclick = async () => {
   const box = $("pairBox");
@@ -157,6 +278,7 @@ $("copyPair").onclick = () => navigator.clipboard.writeText($("pairText").textCo
 $("changeKey").onclick = async () => {
   if (!confirm("Replace the encryption key of this browser? It must match your other devices.")) return;
   await updateSettings({ key: undefined });
+  show("paired", false);
   await render();
 };
 $<HTMLButtonElement>("signOut").onclick = async () => {
@@ -164,6 +286,7 @@ $<HTMLButtonElement>("signOut").onclick = async () => {
   const s = await getSettings();
   try { await Api.from(s).revokeDevice("me"); } catch { /* revoked already / offline */ }
   await clearCredentials();
+  show("paired", false);
   await render();
 };
 

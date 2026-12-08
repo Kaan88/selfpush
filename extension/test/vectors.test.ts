@@ -6,6 +6,7 @@ import {
   b64decode, b64encode, b64urlEncode, importKey, openChunk, openPayload, parsePairingUri, pairingUri, sealPayload,
 } from "../../spec/crypto.ts";
 import { cipherSize, decryptStream } from "../src/files.ts";
+import { derivePairKey, generatePairKeys, openPairBox, pairCheckCode, pairCommit, sealPairBox } from "../src/crypto.ts";
 
 const v = JSON.parse(readFileSync(new URL("../../spec/vectors.json", import.meta.url), "utf8"));
 const hex = (h: string) => Uint8Array.from(h.match(/../g)!.map((b) => parseInt(b, 16)));
@@ -55,6 +56,35 @@ test("pairing URI parses and round-trips", () => {
   assert.equal(pairingUri(v.pairing.server, keyRaw), v.pairing.uri);
   assert.equal(b64urlEncode(keyRaw), new URL(v.pairing.uri).searchParams.get("key"));
   assert.throws(() => parsePairingUri("https://example.com"));
+});
+
+test("approve-to-pair commitment, check code, HKDF and box match the fixture", async () => {
+  const p = v.approvePairing;
+  const privateKey = (pub: string, scalar: string) => {
+    const point = Buffer.from(pub, "base64url");
+    return crypto.subtle.importKey("jwk", {
+      kty: "EC", crv: "P-256",
+      x: point.subarray(1, 33).toString("base64url"),
+      y: point.subarray(33).toString("base64url"),
+      d: Buffer.from(scalar, "hex").toString("base64url"),
+    }, { name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
+  };
+  assert.equal(await pairCommit(p.newPub), p.commit);
+  assert.equal(await pairCheckCode(p.newPub, p.approverPub), p.checkCode);
+  const receiver = await derivePairKey(await privateKey(p.newPub, p.newPrivateHex), p.approverPub);
+  const sender = await derivePairKey(await privateKey(p.approverPub, p.approverPrivateHex), p.newPub);
+  assert.equal(await sealPairBox(await importKey(hex(p.pairKeyHex)), p.id, keyRaw, hex(p.ivHex)), p.box);
+  assert.equal(await sealPairBox(sender, p.id, keyRaw, hex(p.ivHex)), p.box);
+  assert.deepEqual(await openPairBox(receiver, p.id, p.box), keyRaw);
+  await assert.rejects(openPairBox(receiver, p.id + "x", p.box));
+});
+
+test("one-time pairing private keys are non-extractable and agree on a box key", async () => {
+  const a = await generatePairKeys();
+  const b = await generatePairKeys();
+  assert.equal(a.privateKey.extractable, false);
+  const box = await sealPairBox(await derivePairKey(a.privateKey, b.pub), "fixture", keyRaw);
+  assert.deepEqual(await openPairBox(await derivePairKey(b.privateKey, a.pub), "fixture", box), keyRaw);
 });
 
 test("cipher size formula", () => {

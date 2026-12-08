@@ -2,7 +2,7 @@
 // Works for Google's push service (endpoint fcm.googleapis.com/fcm/send/<token>, registered by the
 // app through Play services with this relay's VAPID key as sender, no Firebase project) and for
 // UnifiedPush distributors.
-// The message itself is only {"pushId": "..."}; real content stays E2E encrypted.
+// The message is a wake event. Real content stays E2E encrypted.
 
 const enc = new TextEncoder();
 
@@ -80,9 +80,9 @@ async function vapidHeader(endpoint: string, vapid: Vapid, subject: string): Pro
 }
 
 /** Returns false if the endpoint is gone (caller should forget it). */
-export async function sendWebPush(subJson: string, pushId: string, vapid: Vapid, subject: string): Promise<boolean> {
+export async function sendWebPush(subJson: string, data: Record<string, string>, vapid: Vapid, subject: string): Promise<boolean> {
   const sub = JSON.parse(subJson) as UpSubscription;
-  const body = await encryptWebPush(sub, enc.encode(JSON.stringify({ pushId })));
+  const body = await encryptWebPush(sub, enc.encode(JSON.stringify(data)));
   const res = await fetch(sub.endpoint, {
     method: "POST",
     headers: {

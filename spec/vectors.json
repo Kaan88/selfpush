@@ -64,5 +64,18 @@
   "pairing": {
     "server": "https://relay.example.com",
     "uri": "selfpush://pair?server=https%3A%2F%2Frelay.example.com&key=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+  },
+  "approvePairing": {
+    "id": "ABEiM0RVZneImaq7zN3u_w",
+    "newPrivateHex": "0000000000000000000000000000000000000000000000000000000000000001",
+    "approverPrivateHex": "000000000000000000000000000000000000000000000000000000000000000e",
+    "newPub": "BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU",
+    "approverPub": "BFTnegAcOGK5enZkf0M23zzxJqy-egacXlcJJ3Mk0pIL9Znxuyn0MXVCEh-MBaLnw3Fx6ndzUJAIG6fIL2DQs3U",
+    "commit": "aYvqY9xEo0RmP_FCmuoQhC3ye2uZHvJYZrLGwCzcxb4",
+    "checkCode": "094 924",
+    "sharedHex": "54e77a001c3862b97a76647f4336df3cf126acbe7a069c5e5709277324d2920b",
+    "pairKeyHex": "4d015b0c46142f163415429c9e87cc648bea2cb7641049f7ad3ba2a4872f7ae2",
+    "ivHex": "d0d1d2d3d4d5d6d7d8d9dadb",
+    "box": "0NHS09TV1tfY2drb5TEV7wxzonCKfNZlC2YNDAigVL9reZxSQSTAwYvKGQ19R88486KysZt74iXM60ex"
   }
 }

@@ -31,6 +31,7 @@ val http: OkHttpClient = OkHttpClient.Builder()
     .build()
 
 val JSON_TYPE = "application/json".toMediaType()
+private val pairHttp = http.newBuilder().callTimeout(6, TimeUnit.SECONDS).retryOnConnectionFailure(false).build()
 
 fun normalizeServer(s: String): String {
     var t = s.trim().trimEnd('/')
@@ -46,11 +47,14 @@ class Api(private val store: Store) {
         store.token?.let { header("Authorization", "Bearer $it") }
     }
 
-    fun call(r: Request): Response {
-        val res = http.newCall(r).execute()
-        if (res.code == 401 && r.header("Authorization") != null) {
+    fun call(r: Request): Response = call(r, http)
+
+    private fun call(r: Request, client: OkHttpClient): Response {
+        val res = client.newCall(r).execute()
+        val auth = r.header("Authorization")
+        if (res.code == 401 && auth != null) {
             res.close()
-            store.clearDevice()
+            if (auth == "Bearer ${store.token}") store.clearDevice()
             throw UnauthorizedException()
         }
         if (!res.isSuccessful) {
@@ -101,6 +105,51 @@ class Api(private val store: Store) {
     suspend fun pushesSince(since: Long): List<Push> = get("/api/pushes?since=$since", ListSerializer(Push.serializer()))
     suspend fun push(id: String): Push = get("/api/pushes/$id", Push.serializer())
     suspend fun deletePush(id: String) { send("DELETE", "/api/pushes/$id", null) }
+
+    /** A pairing exchange stays bound to the relay and credentials that created it. */
+    fun pairing(): PairApi? {
+        val token = store.token ?: return null
+        return PairApi(server, token)
+    }
+
+    inner class PairApi internal constructor(private val relay: String, private val token: String) {
+        fun isCurrent(): Boolean = store.server == relay && store.token == token
+
+        private fun path(id: String): String {
+            require(id.isNotEmpty() && id.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '_' || it == '-' })
+            return "/api/pair/$id"
+        }
+
+        private suspend fun request(method: String, path: String, body: RequestBody? = null): String =
+            withContext(Dispatchers.IO) {
+                if (!isCurrent()) throw UnauthorizedException()
+                val request = Request.Builder().url(relay + path)
+                    .header("Authorization", "Bearer $token").method(method, body).build()
+                call(request, pairHttp).use { it.body.string() }
+            }
+
+        suspend fun create(commit: String, name: String): PairCreated {
+            val body = buildJsonObject { put("commit", commit); put("name", name) }
+            return json.decodeFromString(PairCreated.serializer(), request("POST", "/api/pair", body.body()))
+        }
+
+        suspend fun list(): List<PairRequest> =
+            json.decodeFromString(PairRequests.serializer(), request("GET", "/api/pair")).requests
+
+        suspend fun get(id: String): PairDetails =
+            json.decodeFromString(PairDetails.serializer(), request("GET", path(id))).also {
+                require(it.id == id) { "Mismatched pairing request" }
+            }
+
+        suspend fun accept(id: String, pub: String) = post(id, "accept", "pub", pub)
+        suspend fun reveal(id: String, pub: String) = post(id, "reveal", "pub", pub)
+        suspend fun approve(id: String, box: String) = post(id, "key", "box", box)
+        suspend fun delete(id: String) { request("DELETE", path(id)) }
+
+        private suspend fun post(id: String, action: String, field: String, value: String) {
+            request("POST", "${path(id)}/$action", buildJsonObject { put(field, value) }.body())
+        }
+    }
 
     suspend fun createPush(p: NewPush): Push =
         json.decodeFromString(Push.serializer(), send("POST", "/api/pushes", json.encodeToString(NewPush.serializer(), p).toRequestBody(JSON_TYPE)))

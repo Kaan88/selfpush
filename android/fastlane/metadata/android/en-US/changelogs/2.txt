@@ -1,0 +1,1 @@
+Add a new device without copying a code: tap "Approve from another device", then approve it on a paired device after checking that both show the same 6-digit code.

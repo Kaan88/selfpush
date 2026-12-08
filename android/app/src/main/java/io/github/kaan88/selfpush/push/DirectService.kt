@@ -69,6 +69,7 @@ class DirectService : Service() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
                     opened = true
                     app.scope.launch { runCatching { app.handler.catchUp() } }
+                    app.pairingRequests.refreshAsync(notify = true)
                 }
                 override fun onMessage(webSocket: WebSocket, text: String) {
                     if (text == "pong") return
@@ -76,6 +77,7 @@ class DirectService : Service() {
                     when (m.t) {
                         "push" -> m.push?.let { p -> app.scope.launch { runCatching { app.handler.handle(p, copy = true) } } }
                         "delete" -> m.id?.let { app.handler.onDeleted(it) }
+                        "pair" -> app.pairingRequests.wakeAsync()
                     }
                 }
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }

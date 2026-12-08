@@ -1,10 +1,12 @@
-import { Api } from "./api.ts";
+import { Api, HttpError } from "./api.ts";
+import { b64decode, derivePairKey, generatePairKeys, pairCheckCode, pairCommit, sealPairBox } from "./crypto.ts";
 import { ext, IS_FIREFOX } from "./platform.ts";
 import { describe, formatSize, sendFile, sendPayload, type Msg } from "./push.ts";
-import { getHistory, getSettings, mutateHistory, type HistoryItem } from "./store.ts";
+import { getHistory, getSettings, mutateHistory, type HistoryItem, type Settings } from "./store.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const inTab = location.hash === "#tab";
+const locationParams = new URLSearchParams(location.hash.slice(1));
+const inTab = locationParams.has("tab");
 if (inTab) document.body.classList.add("tab");
 
 let deviceNames = new Map<string, string>();
@@ -30,6 +32,7 @@ async function init() {
     return;
   }
   $("main").classList.remove("hidden");
+  watchPairing(Api.from(s), s);
   $("settings").onclick = () => { void ext.runtime.openOptionsPage(); if (!inTab) window.close(); };
 
   const saved = (await ext.storage.local.get("lastTarget")).lastTarget as string | undefined;
@@ -92,6 +95,163 @@ async function init() {
 
   await render();
   ext.storage.onChanged.addListener((c, area) => { if (area === "local" && c.history) void render(); });
+}
+
+function watchPairing(api: Api, settings: Settings) {
+  const panel = $("pairRequests");
+  const feedback = $("pairStatus");
+  let active: { id: string; commit: string; pub: string; privateKey: CryptoKey } | undefined;
+  let polling = false;
+  let rows = "";
+  const timer = setInterval(() => void poll(), 2000);
+
+  const message = (text: string, error = false) => {
+    feedback.textContent = text;
+    feedback.className = text ? (error ? "error" : "muted") : "hidden";
+  };
+  const display = (children: HTMLElement[]) => {
+    panel.replaceChildren(...children);
+    panel.classList.toggle("hidden", !children.length);
+  };
+  const reset = (text: string, error = false) => {
+    active = undefined;
+    rows = "";
+    display([]);
+    message(text, error);
+  };
+  const fail = (e: unknown) => {
+    if (e instanceof HttpError && (e.status === 404 || e.status === 401)) {
+      if (e.status === 401) clearInterval(timer);
+      reset(e.status === 404 ? "Pairing request was cancelled or expired." : e.message, true);
+    } else message((e as Error).message, true);
+  };
+  const action = (text: string, run: () => Promise<void>, primary = false) => {
+    const button = document.createElement("button");
+    button.textContent = text;
+    if (primary) button.className = "primary";
+    button.onclick = async () => {
+      if (polling) return;
+      polling = true;
+      button.disabled = true;
+      try { await run(); } catch (e) { fail(e); }
+      finally { button.disabled = false; polling = false; }
+      void poll();
+    };
+    return button;
+  };
+  const accept = async (id: string) => {
+    const request = await api.getPair(id);
+    if (request.id !== id || request.state !== "waiting" || Date.now() >= request.expires) {
+      throw new Error("This pairing request is no longer waiting.");
+    }
+    active = { id, commit: request.commit, ...await generatePairKeys() };
+    rows = "";
+    display([]);
+    message("Waiting for the new device to reveal its key…");
+    await api.changePair(id, "accept", active.pub);
+  };
+  const poll = async () => {
+    if (polling) return;
+    polling = true;
+    try {
+      if (!active) {
+        const { requests } = await api.pairRequests().catch((e) => {
+          if (!(e instanceof HttpError && e.status === 404)) throw e;
+          // A relay predating approve-to-pair still supports the normal popup.
+          clearInterval(timer);
+          return { requests: [] };
+        });
+        const waiting = requests.filter((p) => p.state === "waiting" && p.expires > Date.now());
+        const nextRows = JSON.stringify(waiting);
+        if (rows === nextRows) return;
+        rows = nextRows;
+        display(waiting.map(({ id, name }) => {
+          const banner = document.createElement("div");
+          banner.className = "row";
+          const label = document.createElement("span");
+          label.textContent = `New device wants to join: ${name}`;
+          banner.append(label, action("Accept", () => accept(id), true));
+          if (!inTab) {
+            // A tab stays open when the user switches to another browser to read the code.
+            banner.append(action("Accept in tab", async () => {
+              await ext.tabs.create({ url: ext.runtime.getURL(`popup.html#tab&pair=${encodeURIComponent(id)}`) });
+              window.close();
+            }));
+          }
+          return banner;
+        }));
+        return;
+      }
+
+      const p = active;
+      const request = await api.getPair(p.id);
+      if (request.id !== p.id || request.commit !== p.commit) {
+        display([]);
+        throw new Error("Pairing commitment changed.");
+      }
+      if (request.state === "waiting") {
+        await api.changePair(p.id, "accept", p.pub);
+        return;
+      }
+      if (request.approverPub !== p.pub) {
+        reset("Another device accepted this pairing request.", true);
+        return;
+      }
+      if (request.state === "done") { reset("Pairing request completed."); return; }
+      const reject = async () => {
+        await api.deletePair(p.id);
+        reset("Pairing request rejected.");
+      };
+      if (request.state === "accepted") {
+        if (rows !== "accepted") {
+          const row = document.createElement("div");
+          row.className = "row";
+          row.append(action("Reject", reject));
+          display([row]);
+          rows = "accepted";
+        }
+        message("Waiting for the new device to reveal its key…");
+        return;
+      }
+      const newPub = request.newPub;
+      if (!newPub || await pairCommit(newPub) !== p.commit) {
+        const row = document.createElement("div");
+        row.append(action("Reject", reject));
+        display([row]);
+        rows = "";
+        throw new Error("The new device key does not match its commitment.");
+      }
+      if (rows === newPub) return;
+      const key = await derivePairKey(p.privateKey, newPub);
+      const code = await pairCheckCode(newPub, p.pub);
+      const row = document.createElement("div");
+      row.className = "row";
+      const question = document.createElement("span");
+      question.textContent = `Does the new device show ${code}?`;
+      row.append(question, action("Approve", async () => {
+        const s = await getSettings();
+        if (s.deviceId !== settings.deviceId || s.relay !== settings.relay || s.token !== settings.token || s.key !== settings.key || !s.key) {
+          reset("This browser's setup changed.", true);
+          return;
+        }
+        const box = await sealPairBox(key, p.id, b64decode(s.key));
+        await api.changePair(p.id, "key", box);
+        reset("Approved.");
+      }, true), action("Reject", reject));
+      display([row]);
+      rows = newPub;
+      message("");
+    } catch (e) { fail(e); }
+    finally { polling = false; }
+  };
+
+  ext.runtime.onMessage.addListener((msg) => { if (msg?.type === "pair") void poll(); });
+  const requested = inTab && locationParams.get("pair");
+  if (requested) {
+    history.replaceState(null, "", "#tab");
+    polling = true;
+    void accept(requested).catch(fail).finally(() => { polling = false; void poll(); });
+  } else void poll();
 }
 
 function ago(ms: number): string {

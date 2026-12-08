@@ -19,16 +19,20 @@ import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
+/** HKDF-SHA256 with output up to 32 bytes (one block). */
+internal fun hkdfSha256(salt: ByteArray, ikm: ByteArray, info: ByteArray, length: Int): ByteArray {
+    require(length in 1..32)
+    fun hmac(key: ByteArray, data: ByteArray): ByteArray =
+        Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }.doFinal(data)
+    return hmac(hmac(salt, ikm), info + byteArrayOf(1)).copyOf(length)
+}
+
 /**
  * Receiving side of Web Push message encryption (RFC 8291, aes128gcm content coding of RFC 8188).
  * The relay encrypts `{"pushId":"..."}` to our P-256 key and auth secret; Play services hands us the body.
  */
 object WebPush {
-    private fun p256(): ECParameterSpec {
-        val g = KeyPairGenerator.getInstance("EC")
-        g.initialize(ECGenParameterSpec("secp256r1"))
-        return (g.generateKeyPair().public as ECPublicKey).params
-    }
+    private val p256: ECParameterSpec by lazy { (generateKeyPair().public as ECPublicKey).params }
 
     fun generateKeyPair(): KeyPair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
 
@@ -48,20 +52,13 @@ object WebPush {
     fun publicFromRaw(raw: ByteArray): ECPublicKey {
         require(raw.size == 65 && raw[0] == 4.toByte()) { "not an uncompressed P-256 point" }
         val pt = ECPoint(BigInteger(1, raw.copyOfRange(1, 33)), BigInteger(1, raw.copyOfRange(33, 65)))
-        return KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(pt, p256())) as ECPublicKey
+        return KeyFactory.getInstance("EC").generatePublic(ECPublicKeySpec(pt, p256)) as ECPublicKey
     }
 
     fun privateFromScalar(d: ByteArray): PrivateKey =
-        KeyFactory.getInstance("EC").generatePrivate(ECPrivateKeySpec(BigInteger(1, d), p256()))
+        KeyFactory.getInstance("EC").generatePrivate(ECPrivateKeySpec(BigInteger(1, d), p256))
 
     fun privateFromPkcs8(b: ByteArray): PrivateKey = KeyFactory.getInstance("EC").generatePrivate(PKCS8EncodedKeySpec(b))
-
-    private fun hmac(key: ByteArray, data: ByteArray): ByteArray =
-        Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }.doFinal(data)
-
-    /** HKDF-SHA256 with output ≤ 32 bytes (one block). */
-    private fun hkdf(salt: ByteArray, ikm: ByteArray, info: ByteArray, len: Int): ByteArray =
-        hmac(hmac(salt, ikm), info + byteArrayOf(1)).copyOf(len)
 
     /**
      * Decrypts an aes128gcm body for (uaPrivate, uaPublic, authSecret). Single record, as Web Push uses.
@@ -82,9 +79,9 @@ object WebPush {
         ka.doPhase(publicFromRaw(asPublicRaw), true)
         val ecdh = ka.generateSecret()
 
-        val ikm = hkdf(authSecret, ecdh, "WebPush: info\u0000".toByteArray() + uaPublicRaw + asPublicRaw, 32)
-        val cek = hkdf(salt, ikm, "Content-Encoding: aes128gcm\u0000".toByteArray(), 16)
-        val nonce = hkdf(salt, ikm, "Content-Encoding: nonce\u0000".toByteArray(), 12)
+        val ikm = hkdfSha256(authSecret, ecdh, "WebPush: info\u0000".toByteArray() + uaPublicRaw + asPublicRaw, 32)
+        val cek = hkdfSha256(salt, ikm, "Content-Encoding: aes128gcm\u0000".toByteArray(), 16)
+        val nonce = hkdfSha256(salt, ikm, "Content-Encoding: nonce\u0000".toByteArray(), 12)
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.DECRYPT_MODE, SecretKeySpec(cek, "AES"), GCMParameterSpec(128, nonce))
         val padded = c.doFinal(ct)

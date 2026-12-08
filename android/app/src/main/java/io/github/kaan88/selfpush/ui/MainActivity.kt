@@ -70,11 +70,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import io.github.kaan88.selfpush.Account
 import io.github.kaan88.selfpush.App
 import io.github.kaan88.selfpush.NeedClientIdException
+import io.github.kaan88.selfpush.crypto.Pairing
 import io.github.kaan88.selfpush.crypto.generateKeyBytes
 import io.github.kaan88.selfpush.crypto.pairingUri
 import io.github.kaan88.selfpush.crypto.parsePairingUri
@@ -110,13 +112,15 @@ class MainActivity : ComponentActivity() {
         if (App.instance.store.token != null) {
             Wakeups.start(this)
             Wakeups.catchUpAsync(this)
+            App.instance.pairingRequests.refreshAsync()
         }
     }
 }
 
 /** Applies a pairing URI: stores relay and key. Returns the relay URL. */
-private fun applyPairing(text: String): String {
-    val p = parsePairingUri(text)
+private fun applyPairing(text: String): String = applyPairing(parsePairingUri(text))
+
+internal fun applyPairing(p: Pairing): String {
     val store = App.instance.store
     store.key = p.key
     store.setWrongKey(false)
@@ -128,12 +132,15 @@ private fun applyPairing(text: String): String {
 private fun Root(incomingPairing: String?, consumed: () -> Unit) {
     val app = App.instance
     val ctx = LocalContext.current
+    val pairing: PairingViewModel = viewModel()
+    val pairingScreen by pairing.screen.collectAsState()
     val signedIn by app.store.signedIn.collectAsState()
     var hasKey by remember { mutableStateOf(app.store.key != null) }
     var message by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(incomingPairing) {
         if (incomingPairing != null) {
+            pairing.cancel()
             message = try { "Paired with ${applyPairing(incomingPairing)}"; } catch (e: Exception) { e.message }
             hasKey = app.store.key != null
             consumed()
@@ -141,6 +148,7 @@ private fun Root(incomingPairing: String?, consumed: () -> Unit) {
     }
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     LaunchedEffect(signedIn) {
+        if (!signedIn) pairing.cancel()
         if (signedIn && Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -149,10 +157,13 @@ private fun Root(incomingPairing: String?, consumed: () -> Unit) {
     message?.let { m ->
         AlertDialog(onDismissRequest = { message = null }, confirmButton = { TextButton({ message = null }) { Text("OK") } }, text = { Text(m) })
     }
+    pairingScreen?.let { screen ->
+        PairingDialog(screen, pairing, onPaired = { hasKey = true })
+    }
     when {
         !signedIn -> SetupScreen(onKey = { hasKey = true }, onMessage = { message = it })
-        !hasKey -> KeyScreen(onDone = { hasKey = true }, onMessage = { message = it })
-        else -> MainScreen(onSignedOut = { hasKey = app.store.key != null })
+        !hasKey -> KeyScreen(onRequestApproval = pairing::join, onDone = { hasKey = true }, onMessage = { message = it })
+        else -> MainScreen(pairing, onSignedOut = { hasKey = app.store.key != null })
     }
 }
 
@@ -216,7 +227,7 @@ private fun SetupScreen(onKey: () -> Unit, onMessage: (String) -> Unit) {
 }
 
 @Composable
-private fun KeyScreen(onDone: () -> Unit, onMessage: (String) -> Unit) {
+private fun KeyScreen(onRequestApproval: () -> Unit, onDone: () -> Unit, onMessage: (String) -> Unit) {
     val app = App.instance
     var paste by remember { mutableStateOf("") }
     var confirmNew by remember { mutableStateOf(false) }
@@ -226,8 +237,9 @@ private fun KeyScreen(onDone: () -> Unit, onMessage: (String) -> Unit) {
     Column(Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Spacer(Modifier.size(32.dp))
         Text("Encryption key", style = MaterialTheme.typography.headlineMedium)
-        Text("All your devices share one key; the relay never sees it. If another device is already set up, open its pairing code (browser extension options or this app's settings) and scan it.")
-        Button(onClick = { scanner.launch(scanOptions()) }, Modifier.fillMaxWidth()) { Text("Scan pairing code") }
+        Text("All your devices share one key. Use a device that is already set up to approve this device or get a pairing code.")
+        Button(onClick = onRequestApproval, Modifier.fillMaxWidth()) { Text("Approve from another device") }
+        OutlinedButton(onClick = { scanner.launch(scanOptions()) }, Modifier.fillMaxWidth()) { Text("Scan pairing code") }
         OutlinedTextField(paste, { paste = it }, Modifier.fillMaxWidth(), label = { Text("…or paste it") }, singleLine = true)
         OutlinedButton(enabled = paste.isNotBlank(), onClick = {
             try { applyPairing(paste); onDone() } catch (e: Exception) { onMessage(e.message ?: "invalid code") }
@@ -246,7 +258,7 @@ private fun KeyScreen(onDone: () -> Unit, onMessage: (String) -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MainScreen(onSignedOut: () -> Unit) {
+private fun MainScreen(pairing: PairingViewModel, onSignedOut: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
     var devices by remember { mutableStateOf<List<Device>>(emptyList()) }
     var reload by remember { mutableIntStateOf(0) }
@@ -262,6 +274,7 @@ private fun MainScreen(onSignedOut: () -> Unit) {
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
+            PairingBanner(pairing::accept)
             when (tab) {
                 0 -> PushTab(devices)
                 1 -> DevicesTab(devices, onChanged = { reload++ }, onSignedOut = onSignedOut)

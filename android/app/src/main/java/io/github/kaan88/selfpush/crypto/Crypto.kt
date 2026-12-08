@@ -60,7 +60,7 @@ private fun aes(key: ByteArray): SecretKeySpec {
     return SecretKeySpec(key, "AES")
 }
 
-private fun gcm(mode: Int, key: ByteArray, iv: ByteArray, aad: ByteArray?): Cipher =
+internal fun gcm(mode: Int, key: ByteArray, iv: ByteArray, aad: ByteArray?): Cipher =
     Cipher.getInstance("AES/GCM/NoPadding").apply {
         init(mode, aes(key), GCMParameterSpec(TAG_LEN * 8, iv))
         if (aad != null) updateAAD(aad)

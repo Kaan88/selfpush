@@ -5,6 +5,7 @@ import io.github.kaan88.selfpush.data.History
 import io.github.kaan88.selfpush.data.Store
 import io.github.kaan88.selfpush.net.Api
 import io.github.kaan88.selfpush.push.Notifications
+import io.github.kaan88.selfpush.push.PairingRequests
 import io.github.kaan88.selfpush.push.PushHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -15,6 +16,7 @@ class App : Application() {
     lateinit var api: Api; private set
     lateinit var history: History; private set
     lateinit var handler: PushHandler; private set
+    lateinit var pairingRequests: PairingRequests; private set
     /** Process-wide scope for work that must outlive a screen (push handling). */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -26,6 +28,7 @@ class App : Application() {
         history = History(this)
         handler = PushHandler(this)
         Notifications.createChannels(this)
+        pairingRequests = PairingRequests(this)
     }
 
     companion object {

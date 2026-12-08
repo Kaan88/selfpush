@@ -18,3 +18,17 @@ data class Push(
 @Serializable data class UpSub(val endpoint: String, val p256dh: String, val auth: String)
 @Serializable data class FileCreated(val fileId: String)
 @Serializable data class WsMessage(val t: String, val push: Push? = null, val id: String? = null)
+
+@Serializable data class PairCreated(val id: String, val expires: Long)
+@Serializable data class PairRequests(val requests: List<PairRequest>)
+@Serializable data class PairRequest(val id: String, val name: String, val created: Long, val expires: Long, val state: String)
+@Serializable data class PairDetails(
+    val id: String,
+    val state: String,
+    val name: String,
+    val commit: String,
+    val approverPub: String? = null,
+    val newPub: String? = null,
+    val box: String? = null,
+    val expires: Long,
+)

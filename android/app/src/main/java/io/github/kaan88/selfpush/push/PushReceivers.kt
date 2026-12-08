@@ -11,8 +11,7 @@ import io.github.kaan88.selfpush.net.UnauthorizedException
 import io.github.kaan88.selfpush.work.FetchWorker
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.Serializable
 import kotlin.concurrent.thread
 
 /** Play services' answer to a registration request by broadcast (exported, guarded by c2dm SEND). */
@@ -48,16 +47,24 @@ class PushMessageReceiver : BroadcastReceiver() {
         val pending = goAsync()
         thread(name = "selfpush-push") {
             var id: String? = null
+            var pair = false
             try {
                 val plain = GooglePush.decrypt(app, body) ?: return@thread
-                id = json.parseToJsonElement(plain.toString(Charsets.UTF_8)).jsonObject["pushId"]?.jsonPrimitive?.content
-                    ?: return@thread
-                runBlocking { withTimeout(8_000) { app.handler.fetchAndHandle(id) } }
+                val wake = parseWake(plain)
+                pair = wake.t == "pair"
+                id = wake.pushId
+                if (pair) app.pairingRequests.signalWake()
+                runBlocking {
+                    withTimeout(8_000) {
+                        if (pair) app.pairingRequests.refresh(notify = true)
+                        else id?.let { app.handler.fetchAndHandle(it) }
+                    }
+                }
             } catch (e: UnauthorizedException) {
                 // credentials cleared
             } catch (e: Exception) {
                 Log.w(TAG, "handling push failed, retrying in WorkManager", e)
-                FetchWorker.enqueue(app, id)
+                if (pair) FetchWorker.enqueuePair(app) else FetchWorker.enqueue(app, id)
             } finally {
                 pending.finish()
             }
@@ -66,3 +73,9 @@ class PushMessageReceiver : BroadcastReceiver() {
 
     private companion object { const val TAG = "selfpush-gms" }
 }
+
+@Serializable
+internal data class WebPushWake(val t: String? = null, val pushId: String? = null)
+
+internal fun parseWake(body: ByteArray): WebPushWake =
+    json.decodeFromString(WebPushWake.serializer(), body.toString(Charsets.UTF_8))

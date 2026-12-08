@@ -5,6 +5,15 @@ export class HttpError extends Error {
 }
 
 export interface Device { id: string; name: string; kind: "browser" | "android"; created: number }
+export interface PairSummary {
+  id: string; name: string; created: number; expires: number;
+  state: "waiting" | "accepted" | "revealed" | "done";
+}
+export type PairRequest = Omit<PairSummary, "created"> & {
+  commit: string; approverPub?: string; newPub?: string; box?: string;
+};
+
+const pairPath = (id: string) => `/api/pair/${encodeURIComponent(id)}`;
 
 export function normalizeRelay(input: string): string {
   let s = input.trim();
@@ -63,6 +72,16 @@ export class Api {
   }
 
   devices() { return this.json<Device[]>("GET", "/api/devices"); }
+  pairRequests() { return this.json<{ requests: PairSummary[] }>("GET", "/api/pair"); }
+  createPair(commit: string, name: string) { return this.json<{ id: string; expires: number }>("POST", "/api/pair", { commit, name }); }
+  getPair(id: string) { return this.json<PairRequest>("GET", pairPath(id)); }
+  changePair(id: string, action: "accept" | "reveal" | "key", value: string) {
+    return this.req("POST", `${pairPath(id)}/${action}`, action === "key" ? { box: value } : { pub: value });
+  }
+  async deletePair(id: string) {
+    try { await this.req("DELETE", pairPath(id)); }
+    catch (e) { if (!(e instanceof HttpError && e.status === 404)) throw e; }
+  }
   revokeDevice(id: string) { return this.json("DELETE", `/api/devices/${encodeURIComponent(id)}`); }
   pushesSince(since: number) { return this.json<Push[]>("GET", `/api/pushes?since=${since}`); }
   createPush(envelope: string, target: string | null, fileId?: string) {

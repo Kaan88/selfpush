@@ -17,9 +17,11 @@ object Notifications {
     const val CH_TRANSFER = "transfers"
     const val CH_DIRECT = "direct"
     const val CH_ALERT = "alerts"
+    const val CH_PAIR = "pairing"
     const val ID_DIRECT = 1
     const val ID_WRONG_KEY = 2
     const val ID_SIGNED_OUT = 3
+    const val ID_PAIR = 4
 
     fun createChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -30,6 +32,7 @@ object Notifications {
                 description = "Permanent notification while the direct connection is on"
             },
             NotificationChannel(CH_ALERT, "Problems", NotificationManager.IMPORTANCE_DEFAULT),
+            NotificationChannel(CH_PAIR, "Pairing requests", NotificationManager.IMPORTANCE_DEFAULT),
         ))
     }
 

@@ -20,7 +20,7 @@ let catchingUp: Promise<void> | null = null;
 
 async function connect(): Promise<void> {
   const s = await getSettings();
-  if (!s.relay || !s.token || !s.key) { disconnect(); return; }
+  if (!s.relay || !s.token) { disconnect(); return; }
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
   clearTimeout(retryTimer);
   const api = Api.from(s);
@@ -45,6 +45,9 @@ async function connect(): Promise<void> {
     try { msg = JSON.parse(ev.data); } catch { return; }
     if (msg.t === "push" && msg.push) void receive([msg.push], true);
     else if (msg.t === "delete" && msg.id) void removeLocal(msg.id);
+    else if (msg.t === "pair" && msg.id) {
+      void ext.runtime.sendMessage({ type: "pair", id: msg.id }).catch(() => {});
+    }
   };
   sock.onclose = (ev) => {
     if (ws === sock) ws = null;
@@ -278,7 +281,10 @@ ext.storage.onChanged.addListener((changes, area) => {
   const o = (changes.settings.oldValue ?? {}) as Settings, n = (changes.settings.newValue ?? {}) as Settings;
   if (o.token !== n.token || o.key !== n.key || o.relay !== n.relay) {
     void setBadge();
-    if (!n.token || !n.key) disconnect();
+    if (!n.token || o.token !== n.token || o.relay !== n.relay) {
+      disconnect();
+      if (n.token) void connect();
+    }
   }
 });
 

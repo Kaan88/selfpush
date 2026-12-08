@@ -1,4 +1,4 @@
-// Minimal FCM HTTP v1 sender. Messages carry only the push id; content stays E2E encrypted.
+// Minimal FCM HTTP v1 sender for wake events. Content stays E2E encrypted.
 
 interface ServiceAccount {
   project_id: string;
@@ -41,13 +41,13 @@ async function accessToken(sa: ServiceAccount): Promise<string> {
 }
 
 /** Returns false if the token is no longer valid (caller should clear it). */
-export async function sendFcm(saJson: string, fcmToken: string, pushId: string): Promise<boolean> {
+export async function sendFcm(saJson: string, fcmToken: string, data: Record<string, string>): Promise<boolean> {
   const sa = JSON.parse(saJson) as ServiceAccount;
   const res = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
     method: "POST",
     headers: { Authorization: `Bearer ${await accessToken(sa)}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      message: { token: fcmToken, data: { pushId }, android: { priority: "HIGH" } },
+      message: { token: fcmToken, data, android: { priority: "HIGH" } },
     }),
   });
   if (res.status === 404 || res.status === 400) return false;

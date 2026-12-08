@@ -9,19 +9,39 @@ const MAX_FILE = 4 * 1024 ** 3; // 4 GiB
 const MAX_PART = 64 * 1024 * 1024;
 const UPLOAD_GRACE_MS = 24 * 3600 * 1000;
 const HOUR = 3600 * 1000;
+const PAIR_TTL = 5 * 60 * 1000;
+const MAX_OPEN_PAIRS = 5;
 
 type Device = { id: string; name: string; kind: string; fcm_token: string | null; up_sub: string | null; created: number };
 type WebPushSub = { endpoint: string; p256dh: string; auth: string };
 type Push = { id: string; created: number; sender: string; target: string | null; envelope: string; file_id: string | null };
 type FileRow = { id: string; upload_id: string; size: number; completed: number; created: number };
+type PairState = "waiting" | "accepted" | "revealed" | "done";
+type PairRequest = {
+  id: string; name: string; created: number; expires: number; state: PairState; commitment: string;
+  approverPub: string | null; newPub: string | null; box: string | null;
+};
+type Wake = { pushId: string } | { t: "pair"; id: string };
+const pairActions = {
+  accept: { from: "waiting", to: "accepted", column: "approverPub" },
+  reveal: { from: "accepted", to: "revealed", column: "newPub" },
+  key: { from: "revealed", to: "done", column: "box" },
+} as const;
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
 const err = (status: number, msg: string) => json({ error: msg }, status);
 
+function b64url(bytes: Uint8Array): string {
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
 function randomId(bytes = 16): string {
-  const b = crypto.getRandomValues(new Uint8Array(bytes));
-  return btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return b64url(crypto.getRandomValues(new Uint8Array(bytes)));
+}
+function pairBytes(value: unknown, size: number): Uint8Array | undefined {
+  if (typeof value !== "string" || value.length !== Math.ceil(size * 4 / 3) || !/^[\w-]+$/.test(value)) return;
+  const bytes = Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  if (b64url(bytes) === value) return bytes;
 }
 async function sha256(s: string): Promise<string> {
   const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
@@ -44,6 +64,10 @@ export class Hub extends DurableObject<Env> {
         completed INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS file_parts (file_id TEXT NOT NULL, n INTEGER NOT NULL, etag TEXT NOT NULL,
         PRIMARY KEY (file_id, n));
+      CREATE TABLE IF NOT EXISTS pairing_requests (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL,
+        state TEXT NOT NULL, commitment TEXT NOT NULL, approverPub TEXT, newPub TEXT, box TEXT
+      );
     `);
     this.sql.exec("CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
     // v2: Web Push subscription (JSON {endpoint, p256dh, auth}): Google push or UnifiedPush
@@ -122,6 +146,12 @@ export class Hub extends DurableObject<Env> {
 
     const dev = await this.auth(req);
     if (!dev) return err(401, "unauthorized");
+
+    if (p[0] === "api" && p[1] === "pair") {
+      const response = await this.pair(req, p);
+      response.headers.set("Cache-Control", "no-store");
+      return response;
+    }
 
     // --- devices ---
     if (p[1] === "devices") {
@@ -205,8 +235,83 @@ export class Hub extends DurableObject<Env> {
       push.id, push.created, push.sender, push.target, push.envelope, push.file_id,
     );
     this.broadcast({ t: "push", push }, (devId) => devId !== dev.id && (!target || devId === target));
-    this.ctx.waitUntil(this.notifyAndroid(push));
+    this.ctx.waitUntil(this.notifyAndroid({ pushId: push.id }, push.sender, push.target));
     return json(push, 201);
+  }
+
+  private purgePairs(now: number) {
+    this.sql.exec("DELETE FROM pairing_requests WHERE expires <= ?", now);
+  }
+
+  private wakePair(id: string) {
+    const wake = { t: "pair", id } as const;
+    this.broadcast(wake, () => true);
+    this.ctx.waitUntil(this.notifyAndroid(wake));
+  }
+
+  private async pair(req: Request, p: string[]): Promise<Response> {
+    this.purgePairs(Date.now());
+    const m = req.method;
+    if (p.length === 2 && m === "GET") {
+      const requests = this.sql.exec("SELECT id, name, created, expires, state FROM pairing_requests ORDER BY created").toArray();
+      return json({ requests });
+    }
+    if (p.length === 2 && m === "POST") {
+      const b = await req.json<{ commit?: string; name?: string }>().catch(() => null);
+      if (!pairBytes(b?.commit, 32) || typeof b?.name !== "string" || !b.name.trim()) return err(400, "bad pairing request");
+      const created = Date.now();
+      this.purgePairs(created);
+      const open = this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM pairing_requests WHERE state != 'done'").one().n;
+      if (open >= MAX_OPEN_PAIRS) return err(409, "too many open pairing requests");
+      const id = randomId();
+      const expires = created + PAIR_TTL;
+      this.sql.exec(
+        "INSERT INTO pairing_requests (id, name, created, expires, state, commitment) VALUES (?, ?, ?, ?, 'waiting', ?)",
+        id, b.name, created, expires, b.commit!,
+      );
+      this.wakePair(id);
+      return json({ id, expires }, 201);
+    }
+
+    const id = p[2];
+    const row = id && this.sql.exec<PairRequest>("SELECT * FROM pairing_requests WHERE id = ?", id).toArray()[0];
+    if (!row) return err(404, "not found");
+    if (p.length === 3 && m === "GET") {
+      const { state, name, commitment, approverPub, newPub, box, expires } = row;
+      return json({ id, state, name, commit: commitment, approverPub: approverPub ?? undefined,
+        newPub: newPub ?? undefined, box: box ?? undefined, expires });
+    }
+    if (p.length === 3 && m === "DELETE") {
+      this.sql.exec("DELETE FROM pairing_requests WHERE id = ?", id);
+      this.wakePair(id);
+      return json({ ok: true });
+    }
+    const action = p[3];
+    if (m !== "POST" || p.length !== 4 || (action !== "accept" && action !== "reveal" && action !== "key")) return err(404, "not found");
+    const { from, to, column } = pairActions[action];
+    if (row.state !== from) return err(409, "invalid pairing state");
+    const b = await req.json<{ pub?: string; box?: string }>().catch(() => null);
+    const value = action === "key" ? b?.box : b?.pub;
+    const bytes = pairBytes(value, action === "key" ? 60 : 65);
+    if (!bytes) return err(400, "bad pairing payload");
+    if (action !== "key") {
+      if (bytes[0] !== 4) return err(400, "bad public key");
+      try { await crypto.subtle.importKey("raw", bytes, { name: "ECDH", namedCurve: "P-256" }, false, []); }
+      catch { return err(400, "bad public key"); }
+    }
+    if (action === "reveal" && b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))) !== row.commitment) {
+      return err(400, "public key does not match commitment");
+    }
+    const changed = this.sql.exec(
+      `UPDATE pairing_requests SET state = ?, ${column} = ? WHERE id = ? AND state = ? AND expires > ?`,
+      to, value!, id, from, Date.now(),
+    ).rowsWritten;
+    if (!changed) {
+      const active = this.sql.exec("SELECT 1 FROM pairing_requests WHERE id = ? AND expires > ?", id, Date.now()).toArray().length;
+      return active ? err(409, "invalid pairing state") : err(404, "not found");
+    }
+    this.wakePair(id);
+    return json({ ok: true });
   }
 
   /** Strictly increasing ms timestamps, so "?since=<created>" catch-up never skips a push. */
@@ -215,18 +320,18 @@ export class Hub extends DurableObject<Env> {
     return Math.max(Date.now(), last + 1);
   }
 
-  private async notifyAndroid(push: Push) {
+  private async notifyAndroid(wake: Wake, sender: string | null = null, target: string | null = null) {
     const sa = this.env.FCM_SERVICE_ACCOUNT;
     const targets = this.sql
-      .exec<Device>("SELECT id, fcm_token, up_sub FROM devices WHERE kind = 'android' AND (fcm_token IS NOT NULL OR up_sub IS NOT NULL) AND id != ? AND (? IS NULL OR id = ?)", push.sender, push.target, push.target)
+      .exec<Device>("SELECT id, fcm_token, up_sub FROM devices WHERE kind = 'android' AND (fcm_token IS NOT NULL OR up_sub IS NOT NULL) AND (? IS NULL OR id != ?) AND (? IS NULL OR id = ?)", sender, sender, target, target)
       .toArray();
     await Promise.all(targets.map(async (d) => {
       try {
         // Web Push (Google push without Firebase, or UnifiedPush) wins over a custom-build FCM token.
         if (d.up_sub) {
-          if (!(await sendWebPush(d.up_sub, push.id, await this.getVapid(), this.vapidSubject))) this.sql.exec("UPDATE devices SET up_sub = NULL WHERE id = ?", d.id);
+          if (!(await sendWebPush(d.up_sub, wake, await this.getVapid(), this.vapidSubject))) this.sql.exec("UPDATE devices SET up_sub = NULL WHERE id = ? AND up_sub = ?", d.id, d.up_sub);
         } else if (d.fcm_token && sa) {
-          if (!(await sendFcm(sa, d.fcm_token, push.id))) this.sql.exec("UPDATE devices SET fcm_token = NULL WHERE id = ?", d.id);
+          if (!(await sendFcm(sa, d.fcm_token, wake))) this.sql.exec("UPDATE devices SET fcm_token = NULL WHERE id = ? AND fcm_token = ?", d.id, d.fcm_token);
         }
       } catch (e) {
         console.error("wake", d.id, e);
@@ -331,6 +436,7 @@ export class Hub extends DurableObject<Env> {
 
   async alarm() {
     const now = Date.now();
+    this.purgePairs(now);
     const expired = this.sql.exec<{ id: string }>("SELECT id FROM pushes WHERE created < ?", now - this.retentionMs).toArray();
     for (const { id } of expired) await this.deletePush(id);
     // Orphans: incomplete uploads past grace, and completed files never attached to a push.

@@ -62,6 +62,13 @@ revoked, so clear credentials and show sign-in again. A revoked device's WebSock
 with code `4001`. Browsers can't see a 401 on the WebSocket handshake, so do an HTTP catch-up
 before each reconnect.
 
+### Approve-to-pair
+
+After signing in, a new device can request the encryption key from a paired device.
+The user compares a six-digit check code before approving the encrypted key transfer.
+See [Approve-to-pair](pairing.md) for the API, state machine and cryptographic format.
+Pairing wakes use `{"t":"pair","id":"<request id>"}` over WebSocket, Web Push and FCM.
+
 ## 2. API
 
 | Method | Path | Body / result |

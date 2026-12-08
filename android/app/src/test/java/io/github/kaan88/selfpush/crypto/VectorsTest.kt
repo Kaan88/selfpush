@@ -31,6 +31,39 @@ class VectorsTest {
     private fun JsonObject.str(k: String) = this[k]!!.jsonPrimitive.content
     private fun hex(s: String) = ByteArray(s.length / 2) { s.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
 
+    @Test fun approvePairingCommitAndCheckCode() {
+        val p = v.getValue("approvePairing").jsonObject
+        val newPub = b64urlDecode(p.str("newPub"))
+        val approverPub = b64urlDecode(p.str("approverPub"))
+        assertEquals(p.str("commit"), b64urlEncode(PairingCrypto.commit(newPub)))
+        assertEquals(p.str("checkCode"), PairingCrypto.checkCode(newPub, approverPub))
+    }
+
+    @Test fun approvePairingEcdhAndHkdf() {
+        val p = v.getValue("approvePairing").jsonObject
+        val newPrivate = WebPush.privateFromScalar(hex(p.str("newPrivateHex")))
+        val approverPrivate = WebPush.privateFromScalar(hex(p.str("approverPrivateHex")))
+        val expected = hex(p.str("pairKeyHex"))
+        assertArrayEquals(expected, PairingCrypto.deriveKey(newPrivate, b64urlDecode(p.str("approverPub"))))
+        assertArrayEquals(expected, PairingCrypto.deriveKey(approverPrivate, b64urlDecode(p.str("newPub"))))
+        assertArrayEquals(expected, hkdfSha256(ByteArray(32), hex(p.str("sharedHex")), "selfpush-pair-v1".toByteArray(), 32))
+    }
+
+    @Test fun approvePairingBoxAuthenticatesRequestIdAndCiphertext() {
+        val p = v.getValue("approvePairing").jsonObject
+        val pairKey = hex(p.str("pairKeyHex"))
+        val id = p.str("id")
+        val box = p.str("box")
+        assertEquals(box, PairingCrypto.seal(pairKey, id, key, hex(p.str("ivHex"))))
+        assertArrayEquals(key, PairingCrypto.open(pairKey, id, box))
+        assertThrows(javax.crypto.AEADBadTagException::class.java) { PairingCrypto.open(pairKey, id + "A", box) }
+        val tampered = b64urlDecode(box)
+        tampered[12] = (tampered[12].toInt() xor 1).toByte()
+        assertThrows(javax.crypto.AEADBadTagException::class.java) {
+            PairingCrypto.open(pairKey, id, b64urlEncode(tampered))
+        }
+    }
+
     @Test fun envelopes() {
         for (e in v["envelopes"]!!.jsonArray.map { it.jsonObject }) {
             val expected = json.decodeFromJsonElement(Payload.serializer(), e["payload"]!!)

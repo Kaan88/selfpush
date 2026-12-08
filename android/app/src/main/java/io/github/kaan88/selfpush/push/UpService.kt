@@ -2,13 +2,10 @@ package io.github.kaan88.selfpush.push
 
 import android.util.Log
 import io.github.kaan88.selfpush.App
-import io.github.kaan88.selfpush.crypto.json
 import io.github.kaan88.selfpush.net.UnauthorizedException
 import io.github.kaan88.selfpush.net.UpSub
 import io.github.kaan88.selfpush.work.FetchWorker
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import org.unifiedpush.android.connector.FailedReason
 import org.unifiedpush.android.connector.PushService
 import org.unifiedpush.android.connector.data.PushEndpoint
@@ -44,9 +41,12 @@ class UpService : PushService() {
             Log.w(TAG, "undecrypted UnifiedPush message dropped")
             return
         }
-        val id = try {
-            json.parseToJsonElement(message.content.toString(Charsets.UTF_8)).jsonObject["pushId"]?.jsonPrimitive?.content
-        } catch (e: Exception) { null } ?: return
+        val wake = try { parseWake(message.content) } catch (e: Exception) { return }
+        if (wake.t == "pair") {
+            app.pairingRequests.wakeAsync()
+            return
+        }
+        val id = wake.pushId ?: return
         app.scope.launch {
             try {
                 app.handler.fetchAndHandle(id)

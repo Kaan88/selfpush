@@ -10,6 +10,7 @@
 <main>
   <h1>selfpush</h1>
   <p id="banner" class="error hidden"></p>
+  <p id="paired" class="hidden" role="status">Paired</p>
 
   <section id="secRelay">
     <h2>1. Relay</h2>
@@ -43,6 +44,11 @@
   <section id="secKey" class="hidden">
     <h2>3. Encryption key</h2>
     <p class="muted">All pushes are end-to-end encrypted with a key that only your devices know.</p>
+    <div class="row">
+      <button id="startPair" class="primary">Approve from another device</button>
+      <button id="cancelPair" class="hidden">Cancel</button>
+    </div>
+    <p id="pairInfo" class="hidden" role="status"></p>
     <div class="row">
       <button id="genKey">This is my first device (create a key)</button>
     </div>

@@ -12,8 +12,8 @@ val keystorePropertiesFile = rootProject.file("keystore.properties").takeIf { it
 val keystoreProperties = Properties().apply { keystorePropertiesFile?.inputStream()?.use { load(it) } }
 
 // F-Droid's update check reads these two by name (UpdateCheckData); keep the names.
-val appVersionCode = 1
-val appVersionName = "0.1.0"
+val appVersionCode = 2
+val appVersionName = "0.1.1"
 
 android {
     namespace = "io.github.kaan88.selfpush"
