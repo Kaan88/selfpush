@@ -11,7 +11,9 @@ It's a small replacement for Pushbullet's messaging, running on infrastructure y
   No accounts held by anyone else.
 - Runs on **Cloudflare Workers, Durable Objects and R2**: no server to maintain, and
   typically free for personal use.
-- Large files are uploaded in encrypted 8 MiB chunks (up to 4 GiB).
+- Large files are uploaded in encrypted 8 MiB chunks (up to 4 GiB). Send several files or a whole
+  folder at once; an upload that stops carries on where it stopped. Pictures come with a small preview.
+- A **web client** at your relay's address works in any browser, no extension needed.
 
 ## Status
 
@@ -20,6 +22,7 @@ It's a small replacement for Pushbullet's messaging, running on infrastructure y
 | Relay server (`server/`) | ✅ ready |
 | Browser extension, Chrome/Edge/Firefox (`extension/`) | ✅ working; store listings pending |
 | Android app (`android/`) | ✅ working; APK on GitHub Releases, F-Droid later |
+| Web client (`web/`), served by the relay | ✅ new; for browsers without the extension |
 
 ## Setup
 

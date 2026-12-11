@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src https: wss: http://localhost:* ws://localhost:* http://127.0.0.1:* ws://127.0.0.1:*; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>selfpush</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="brand"><img src="icon.svg" alt="" width="28" height="28"><span>selfpush</span></div>
+    <div id="who" class="who hidden">
+      <label class="target"><span class="sr">Send to</span><select id="target"><option value="">All devices</option></select></label>
+      <button id="menuBtn" class="icon-btn" aria-haspopup="true" aria-expanded="false" title="More">⋯</button>
+      <div id="menu" class="menu hidden" role="menu">
+        <button id="notifyBtn" role="menuitem">Show notifications</button>
+        <button id="rollBtn" role="menuitem">Roll a new key</button>
+        <button id="signOutBtn" role="menuitem" class="danger">Sign out and remove this browser</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <p id="banner" class="banner hidden" role="alert"></p>
+
+    <!-- setup -->
+    <section id="setup" class="card hidden">
+      <h1>Set up this browser</h1>
+      <p class="muted">Use selfpush in any browser, without the extension. Notes, links and files stay end-to-end encrypted: only your devices hold the key.</p>
+      <ol class="steps">
+        <li id="stepRelay">
+          <h2>Relay</h2>
+          <form id="relayForm" class="row">
+            <input id="relay" type="url" placeholder="https://selfpush.example.workers.dev" required autocomplete="url">
+            <button class="primary">Connect</button>
+          </form>
+          <p id="relayInfo" class="muted"></p>
+        </li>
+        <li id="stepLogin">
+          <h2>Sign in</h2>
+          <div class="row">
+            <input id="deviceName" placeholder="Name for this browser">
+            <button id="loginBtn" class="primary">Sign in</button>
+          </div>
+          <details>
+            <summary>My login provider needs a client ID</summary>
+            <p class="muted">Create a public client with <code id="redirectUri"></code> as its redirect URL, then enter its ID.</p>
+            <input id="clientId" placeholder="Client ID">
+          </details>
+          <p id="loginInfo" class="muted"></p>
+        </li>
+        <li id="stepKey">
+          <h2>Get the key from another device</h2>
+          <p class="muted">Open selfpush on your phone or in a browser that's already set up and approve this one. Both screens then show the same check code.</p>
+          <div class="row">
+            <button id="pairBtn" class="primary">Ask to be approved</button>
+            <button id="cancelPairBtn" class="hidden">Cancel</button>
+          </div>
+          <p id="pairInfo" class="pair-info" aria-live="polite"></p>
+          <details>
+            <summary>Paste a pairing code instead</summary>
+            <form id="codeForm" class="row">
+              <input id="pairCode" placeholder="selfpush://pair?…" autocomplete="off" spellcheck="false">
+              <button>Use code</button>
+            </form>
+          </details>
+          <p id="keyInfo" class="muted"></p>
+        </li>
+      </ol>
+    </section>
+
+    <!-- main -->
+    <section id="compose" class="card hidden">
+      <label class="sr" for="note">Note or link</label>
+      <textarea id="note" placeholder="Type a note or paste a link…" rows="3"></textarea>
+      <div class="row actions">
+        <button id="sendNote" class="primary">Send</button>
+        <button id="pickFiles">Files…</button>
+        <button id="pickFolder">Folder…</button>
+        <input id="files" type="file" multiple class="hidden">
+        <input id="folder" type="file" webkitdirectory class="hidden">
+        <span class="muted hint">or drop files here</span>
+      </div>
+      <div id="progressBox" class="progress hidden"><progress id="progress" max="1" value="0"></progress><span id="progressText" class="muted"></span></div>
+      <p id="status" class="muted" aria-live="polite"></p>
+      <div id="pending" class="pending hidden"></div>
+    </section>
+
+    <section id="historyBox" class="hidden">
+      <h2 class="section-title">Recent</h2>
+      <ul id="history" class="history"></ul>
+      <p id="empty" class="muted empty hidden">Nothing yet. What you send and receive shows up here.</p>
+    </section>
+  </main>
+
+  <div id="drop" class="drop hidden"><div>Drop to send</div></div>
+  <script src="app.js"></script>
+</body>
+</html>

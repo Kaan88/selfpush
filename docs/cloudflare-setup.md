@@ -126,6 +126,25 @@ The settings page also lists your devices (revoke) and lets you sign out. Click 
 icon to send a note, the current tab or a file; right-click a selection, link, image or page to
 send it.
 
+## 8b. Web client (any browser, no extension)
+
+The relay also serves a web version of selfpush at its own address,
+`https://selfpush.<you>.workers.dev/`. `npx wrangler deploy` builds it from `web/` each time.
+Use it on a computer where you can't or don't want to install the extension.
+
+1. Open the relay's address. It connects to that relay by itself.
+2. **Sign in.** With dynamic client registration there's nothing to set up. Otherwise create a
+   public client (no secret, PKCE, scope `openid`) whose redirect URL is the relay's address with
+   a trailing `/`, and enter its client ID under "My login provider needs a client ID".
+   Providers that accept only native-app (loopback) redirects can't be used by the web client.
+3. **Key:** click *Ask to be approved* and approve the browser from your phone or another
+   browser after checking that both show the same code, or paste a pairing code.
+
+It sends and receives while its tab is open and catches up on everything when you open it again.
+It can show system notifications while the tab is in the background (menu → Show notifications).
+Because the page comes from your relay, you are trusting the relay with the code that handles
+your key; the extension and the Android app don't need that trust.
+
 ## 9. Android app
 
 Install the APK from [GitHub Releases](https://github.com/Kaan88/selfpush/releases), build it from `android/` (see `android/README.md`), or install it from F-Droid once it is listed.

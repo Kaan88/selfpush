@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "isolatedModules": true
   },
-  "include": ["src", "test", "../spec/crypto.ts"]
+  "include": ["src", "test", "../spec/crypto.ts", "../web/src"]
 }

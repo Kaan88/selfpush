@@ -7,6 +7,9 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Hub"] }],
   "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "selfpush-files" }],
+  // The web client (web/), for browsers without the extension, is served at "/". Deploy and dev build it first.
+  "assets": { "directory": "../web/dist" },
+  "build": { "command": "node ../web/build.mjs" },
   "vars": { "RETENTION_DAYS": "7" }
   // secrets (wrangler secret put): OIDC_ISSUER, ALLOWED_EMAIL, FCM_SERVICE_ACCOUNT (optional until Android)
 }

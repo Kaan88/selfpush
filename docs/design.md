@@ -92,3 +92,8 @@ parts are 8 MiB.
 7. Daily use for a few weeks; fix what comes up.
 8. **v0.2.0** — Docker relay: same API, Node/Bun + SQLite + files on disk, `docker compose up` behind a reverse proxy; one test suite run against both relays.
 9. F-Droid merge request (~March 2027, after 3 months of maintenance), listing "Cloudflare or Docker" and how selfpush differs from KDE Connect / LocalSend.
+10. Key rotation when a device is revoked (docs/key-rotation.md), image previews, multi-file and folder sends with resumable uploads, and a web client served by the relay (`web/`). ✅ on branches, waiting for review.
+
+Later, maybe: **notification mirroring**, showing the phone's notifications in the browser
+(Android NotificationListenerService, encrypted like any push, with a per-app allow-list and
+dismiss sync). Not started.

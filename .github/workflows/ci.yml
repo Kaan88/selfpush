@@ -2,9 +2,9 @@ name: Relay and extension
 
 on:
   push:
-    paths: ["server/**", "extension/**", "spec/**", ".github/workflows/ci.yml"]
+    paths: ["server/**", "extension/**", "spec/**", "web/**", ".github/workflows/ci.yml"]
   pull_request:
-    paths: ["server/**", "extension/**", "spec/**", ".github/workflows/ci.yml"]
+    paths: ["server/**", "extension/**", "spec/**", "web/**", ".github/workflows/ci.yml"]
   workflow_dispatch:
 
 permissions:
@@ -48,3 +48,5 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run lint:firefox
+      - name: Build the web client
+        run: node ../web/build.mjs
