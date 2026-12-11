@@ -53,7 +53,7 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
 
         var target: Target? = null
         try {
-            target = Target.create(applicationContext, m.name, m.mime)
+            target = Target.create(applicationContext, m.name, m.mime, m.path)
             app.api.downloadFile(fileId).use { res ->
                 target.out.use { out -> decryptFile(res.body.byteStream(), out, key, m) { done -> setProgressNotification(m, done) } }
             }
@@ -74,7 +74,11 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
         val preview = io.github.kaan88.selfpush.data.Thumbs.decode(m.thumb)
         Notifications.show(applicationContext, nid, Notifications.builder(applicationContext, Notifications.CH_PUSH)
             .setContentTitle(m.name)
-            .setContentText("Saved to Downloads/selfpush")
+            .setContentText("Saved to " + (listOf("Downloads", "selfpush") + io.github.kaan88.selfpush.data.Paths.split(m.path, m.name).first).joinToString("/"))
+            .apply {
+                // Files sent together are bundled, and only the first makes a sound.
+                m.group?.let { g -> setGroup("selfpush-${g.id}"); if (g.index > 0) setSilent(true) }
+            }
             .apply {
                 if (preview != null) setLargeIcon(preview).setStyle(androidx.core.app.NotificationCompat.BigPictureStyle().bigPicture(preview).bigLargeIcon(null as android.graphics.Bitmap?))
             }
@@ -117,13 +121,13 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
         }
 
         companion object {
-            fun create(ctx: Context, name: String, mime: String): Target {
-                val safe = name.replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), "_").ifBlank { "file" }.take(120)
+            fun create(ctx: Context, name: String, mime: String, path: String? = null): Target {
+                val (dirs, safe) = io.github.kaan88.selfpush.data.Paths.split(path, name)
                 if (Build.VERSION.SDK_INT >= 29) {
                     val values = ContentValues().apply {
                         put(MediaStore.MediaColumns.DISPLAY_NAME, safe)
                         put(MediaStore.MediaColumns.MIME_TYPE, mime.ifBlank { "application/octet-stream" })
-                        put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/selfpush")
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, (listOf(Environment.DIRECTORY_DOWNLOADS, "selfpush") + dirs).joinToString("/"))
                         put(MediaStore.MediaColumns.IS_PENDING, 1)
                     }
                     val uri = ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
@@ -132,7 +136,7 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
                     return Target(uri, out, ctx, null)
                 }
                 // Android 8–9: app-specific Downloads/selfpush (no storage permission needed).
-                val dir = File(ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: ctx.filesDir, "selfpush").apply { mkdirs() }
+                val dir = dirs.fold(File(ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: ctx.filesDir, "selfpush")) { d, s -> File(d, s) }.apply { mkdirs() }
                 var f = File(dir, safe)
                 var n = 1
                 while (f.exists()) f = File(dir, safe.substringBeforeLast('.') + " ($n)" + (if ('.' in safe) "." + safe.substringAfterLast('.') else "")).also { n++ }

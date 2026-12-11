@@ -172,6 +172,9 @@ class Api(private val store: Store) {
         send("PUT", "/api/files/$fileId/parts/$part", data.toRequestBody("application/octet-stream".toMediaType()))
     }
 
+    /** Which parts of an unfinished upload the relay has, to resume it. */
+    suspend fun fileParts(fileId: String): FileParts = get("/api/files/$fileId/parts", FileParts.serializer())
+
     suspend fun completeFile(fileId: String) { send("POST", "/api/files/$fileId/complete", "{}".toRequestBody(JSON_TYPE)) }
     suspend fun abortFile(fileId: String) { send("DELETE", "/api/files/$fileId", null) }
 

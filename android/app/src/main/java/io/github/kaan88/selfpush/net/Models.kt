@@ -27,6 +27,7 @@ data class Push(
 @Serializable data class NewPush(val target: String?, val envelope: String, val fileId: String? = null)
 @Serializable data class UpSub(val endpoint: String, val p256dh: String, val auth: String)
 @Serializable data class FileCreated(val fileId: String)
+@Serializable data class FileParts(val size: Long, val completed: Boolean, val parts: List<Int> = emptyList())
 @Serializable data class WsMessage(val t: String, val push: Push? = null, val id: String? = null)
 
 @Serializable data class PairCreated(val id: String, val expires: Long)

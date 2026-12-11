@@ -301,9 +301,19 @@ private fun PushTab(devices: List<Device>) {
     var busy by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         scope.launch {
-            uris.forEach { u ->
-                try { queueFileUpload(ctx, u, target) } catch (e: Exception) { Toast.makeText(ctx, e.message, Toast.LENGTH_LONG).show() }
-            }
+            try { queueFileUploads(ctx, uris.map { Outgoing(it) }, target) } catch (e: Exception) { Toast.makeText(ctx, e.message, Toast.LENGTH_LONG).show() }
+        }
+    }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            try {
+                val files = listFolder(ctx, tree)
+                if (files.isEmpty()) { Toast.makeText(ctx, "That folder has no files.", Toast.LENGTH_LONG).show(); return@launch }
+                val n = queueFileUploads(ctx, files, target)
+                val capped = if (files.size >= FOLDER_MAX_FILES) " (the first $FOLDER_MAX_FILES)" else ""
+                Toast.makeText(ctx, "Sending $n files$capped", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) { Toast.makeText(ctx, e.message, Toast.LENGTH_LONG).show() }
         }
     }
 
@@ -321,6 +331,7 @@ private fun PushTab(devices: List<Device>) {
                     TargetPicker(devices, target, { target = it })
                     Spacer(Modifier.weight(1f))
                     IconButton(onClick = { picker.launch(arrayOf("*/*")) }) { Text("📎") }
+                    IconButton(onClick = { folderPicker.launch(null) }) { Text("📁") }
                     Button(enabled = !busy && text.isNotBlank(), onClick = {
                         busy = true
                         scope.launch {
@@ -356,7 +367,7 @@ private fun HistoryCard(h: HistoryItem) {
                     p.title?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
                     val main = when (p.type) {
                         "link" -> p.url.orEmpty()
-                        "file" -> "📄 " + (p.file?.name ?: "file") + (p.file?.size?.let { " (" + android.text.format.Formatter.formatShortFileSize(ctx, it) + ")" } ?: "")
+                        "file" -> "📄 " + (p.file?.path ?: p.file?.name ?: "file") + (p.file?.size?.let { " (" + android.text.format.Formatter.formatShortFileSize(ctx, it) + ")" } ?: "")
                         else -> p.body.orEmpty()
                     }
                     val thumb = remember(h.id) { if (p.type == "file") Thumbs.decode(p.file?.thumb)?.asImageBitmap() else null }
