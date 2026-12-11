@@ -17,6 +17,18 @@ test("node relay: Range parsing", () => {
   for (const h of [null, "bytes=100-", "bytes=9-1", "bytes=-", "items=0-1", "bytes=0-1,4-5"]) assert.equal(parseRange(h, 100), undefined);
 });
 
+test("node relay: creates a missing DATA_DIR", async () => {
+  const base = await mkdtemp(join(tmpdir(), "selfpush-node-"));
+  const dataDir = join(base, "nested", "data");
+  try {
+    const node = await startNodeRelay({ dataDir, port: 0, host: "127.0.0.1", schedule: false, config });
+    assert.equal((await fetch(`http://127.0.0.1:${node.port}/health`)).status, 200);
+    await node.close();
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
 test("node relay: web client files, ping, and data kept across a restart", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "selfpush-node-"));
   const webDir = join(dataDir, "web");

@@ -133,8 +133,9 @@ class Store(context: Context) {
         get() = getSecret("oldKeys")?.split(',')?.filter { it.isNotEmpty() }?.map { b64urlDecode(it) } ?: emptyList()
         set(v) = putSecret("oldKeys", v.takeIf { it.isNotEmpty() }?.joinToString(",") { b64urlEncode(it) })
 
-    /** The current key first, then the old ones. */
-    val keyring: List<ByteArray> get() = listOfNotNull(key) + oldKeys.filter { o -> key?.contentEquals(o) != true }
+    /** The current key first, then the old ones; empty without a current key (old keys alone can't send). */
+    val keyring: List<ByteArray>
+        get() = key?.let { k -> listOf(k) + oldKeys.filter { !it.contentEquals(k) } } ?: emptyList()
 
     /** This phone's P-256 key for key rotation (docs/key-rotation.md): PKCS#8 private (secret) and raw public. */
     var deviceKeyPrivate: ByteArray?

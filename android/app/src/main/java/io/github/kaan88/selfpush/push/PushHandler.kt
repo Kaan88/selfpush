@@ -39,6 +39,9 @@ class PushHandler(private val app: App) {
         if (app.store.token == null) return
         // New keys first, so pushes sent after a key rotation decrypt. A push that came in before its key gets another try.
         if (KeyRoller.sync()) retryUndecrypted()
+        // Without a key there is nothing to do with pushes. Leave lastSeen alone, so the pushes sent
+        // before pairing are fetched (and decrypted) once the key is there, instead of being skipped.
+        if (app.store.key == null) return
         if (deviceNames.isEmpty()) runCatching { rememberDevices(app.api.devices()) }
         while (true) {
             val list = app.api.pushesSince(app.store.lastSeen)
@@ -57,11 +60,13 @@ class PushHandler(private val app: App) {
 
     suspend fun handle(push: Push, copy: Boolean) = mutex.withLock {
         val store = app.store
+        val ring = store.keyring
+        // Without a key, leave lastSeen alone, so a push that arrives before pairing is fetched again once the
+        // key is there. With one, advance it even for pushes already in history: catch-up pages by lastSeen.
+        if (ring.isEmpty()) return@withLock
         if (push.created > store.lastSeen) store.lastSeen = push.created
         if (app.history.contains(push.id)) return@withLock
         val outgoing = push.sender == store.deviceId
-        val ring = store.keyring
-        if (ring.isEmpty()) return@withLock
         // Current key first, then keys from before a rotation; remember which one opened it (its file needs the same).
         val opened = Keyring.open(ring, push.envelope)
         if (opened == null) {

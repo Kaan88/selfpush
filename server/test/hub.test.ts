@@ -204,6 +204,8 @@ test("file pushes: need a completed file, one push per file, deleting the push d
   // The same sender posting again is a retry after a lost response: it gets the push it already made.
   const again = await ok(req("POST", "/api/pushes", a, { envelope: "f2", fileId }), 200);
   assert.equal(again.id, first.id);
+  // But not with another target: the file still belongs to the first push.
+  await fail(req("POST", "/api/pushes", a, { envelope: "f3", fileId, target: b }), 409, /already attached/);
   // Aborting an upload can't remove a file that a push already uses (a client retrying after a lost response).
   await fail(req("DELETE", `/api/files/${fileId}`, a), 409, /belongs to a push/);
   assert.equal((await req("GET", `/api/files/${fileId}`, b)).status, 200);
@@ -280,6 +282,7 @@ test("key rotation: devices publish keys, a rotation reaches only the devices it
   await fail(req("POST", "/api/keys", a, { ...body, boxes: [{ ...box, device: c }] }), 400, /bad box device/);
   await fail(req("POST", "/api/keys", a, { ...body, boxes: [box, box] }), 400, /bad box device/);
   await fail(req("POST", "/api/keys", a, { ...body, boxes: [{ ...box, box: "x" }] }), 400, /bad box/);
+  await fail(req("POST", "/api/keys", a, { ...body, boxes: Array.from({ length: 101 }, () => box) }), 400, /too many boxes/);
   await ok(req("POST", "/api/keys", a, body), 201);
   await fail(req("POST", "/api/keys", a, body), 409);
   assert.deepEqual(await sb.next(), { t: "key" });

@@ -71,3 +71,10 @@ mattering after that. Pairing a device with a pairing code or approve-to-pair gi
 - Devices without a device key can't get the new key; the user pairs them again.
 - Boxes waiting longer than the retention period are deleted, so a device that stays offline that long must
   pair again.
+- A rotation whose `POST /api/keys` reached the relay but whose answer was lost leaves the rolling device on
+  `K` while the others move on; it learns the new key only if it is paired again. A retry rolls yet another
+  key. (Planned fix: keep the pending rotation and repost the same `rid`.)
+- Boxes carry no sequence number. A relay that kept an old box can serve it again; a device ignores it while
+  it still holds the box's new key, but after that key has left its five old keys, a replayed box from a
+  concurrent roll of the key it just left could move it back to that older key. (Planned fix: a generation
+  counter inside the MAC.)

@@ -1,7 +1,7 @@
 // The relay as a plain Node server: node:sqlite for state, files on disk for uploads, its own WebSockets,
 // the hourly retention job on a timer, and (optionally) the web client at "/".
 import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { Readable } from "node:stream";
@@ -92,6 +92,8 @@ async function send(res: ServerResponse, r: Response) {
 }
 
 export async function startNodeRelay(opts: NodeRelayOptions): Promise<NodeRelay> {
+  // The documented npm start command points DATA_DIR at a folder that may not exist yet.
+  await mkdir(opts.dataDir, { recursive: true });
   const sql = openSql(join(opts.dataDir, "selfpush.db"));
   const blobs = await diskBlobs(opts.dataDir);
   await cleanTemp(opts.dataDir);

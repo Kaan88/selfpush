@@ -111,6 +111,7 @@ import io.github.kaan88.selfpush.crypto.parsePairingUri
 import io.github.kaan88.selfpush.data.HistoryItem
 import io.github.kaan88.selfpush.net.Device
 import io.github.kaan88.selfpush.net.normalizeServer
+import io.github.kaan88.selfpush.push.Notifications
 import io.github.kaan88.selfpush.push.Wakeups
 import kotlinx.coroutines.launch
 
@@ -154,8 +155,9 @@ internal fun applyPairing(p: Pairing): String {
     store.oldKeys = emptyList()
     store.setWrongKey(false)
     if (store.token == null) store.server = normalizeServer(p.server)
-    // Pushes the old key couldn't open may open now.
-    App.instance.let { app -> app.scope.launch { runCatching { app.handler.retryUndecrypted() } } }
+    // Pushes the old key couldn't open may open now, and pushes that arrived before this key
+    // (catch-up stops without a key) are still waiting on the relay.
+    App.instance.let { app -> app.scope.launch { runCatching { app.handler.retryUndecrypted(); app.handler.catchUp() } } }
     return p.server
 }
 
@@ -551,7 +553,7 @@ private fun HistoryRow(h: HistoryItem) {
     }
     val openIntent: Intent? = when {
         p == null -> null
-        p.type == "link" -> Intent(Intent.ACTION_VIEW, Uri.parse(p.url))
+        p.type == "link" && Notifications.isWebUrl(p.url) -> Intent(Intent.ACTION_VIEW, Uri.parse(p.url))
         p.type == "file" && h.localUri != null -> Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(h.localUri), file?.mime ?: "*/*")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         else -> null

@@ -3,7 +3,7 @@ import { b64decode, derivePairKey, generatePairKeys, pairCheckCode, pairCommit, 
 import { ext, IS_FIREFOX } from "./platform.ts";
 import { describe, discardUpload, formatSize, getPendingUploads, sendFiles, sendPayload, type Msg, type Outgoing } from "./push.ts";
 import { thumbUrl } from "./thumbs.ts";
-import { getHistory, getSettings, mutateHistory, type HistoryItem, type Settings } from "./store.ts";
+import { getHistory, isWebUrl, getSettings, mutateHistory, type HistoryItem, type Settings } from "./store.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const locationParams = new URLSearchParams(location.hash.slice(1));
@@ -418,7 +418,8 @@ function renderItem(it: HistoryItem, isOpen: boolean): HTMLLIElement {
   const primary = async () => {
     if (!p) return;
     if (p.type === "note") { await navigator.clipboard.writeText(p.body); flash(li, "Copied ✓"); }
-    else if (p.type === "link") { await ext.tabs.create({ url: p.url }); }
+    else if (p.type === "link" && isWebUrl(p.url)) { await ext.tabs.create({ url: p.url }); }
+    else if (p.type === "link") { await navigator.clipboard.writeText(p.url); flash(li, "Copied ✓"); }
     else if (it.fileId) {
       const r = (await ext.runtime.sendMessage({ to: "bg", type: "open", id: it.id } satisfies Msg)) as { ok: boolean; error?: string };
       if (!r?.ok) throw new Error(r?.error ?? "download failed");

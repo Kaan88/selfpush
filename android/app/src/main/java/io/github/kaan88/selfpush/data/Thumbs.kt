@@ -66,8 +66,17 @@ object Thumbs {
         return try {
             val bytes = Base64.decode(thumb, Base64.DEFAULT)
             if (bytes.size < 3 || bytes[0] != 0xFF.toByte() || bytes[1] != 0xD8.toByte()) return null
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            // A few KB of JPEG can describe an enormous image; read its size first and decode a preview,
+            // so a crafted push can't take the app down with a huge bitmap.
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= THUMB_SIDE) sample *= 2
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
         } catch (e: Exception) {
+            null
+        } catch (e: OutOfMemoryError) {
             null
         }
     }

@@ -63,7 +63,8 @@ The relay listens on `127.0.0.1:8787` on the server, so only the reverse proxy c
 ## 5. Put HTTPS in front
 
 The proxy has to pass WebSocket upgrades through (`/ws`) and allow request bodies of at least
-9 MB (files are uploaded in 8 MiB parts).
+9 MB (files are uploaded in 8 MiB parts). Give the relay its own (sub)domain: it expects `/api/` and `/ws`
+at the root, so under a path such as `example.com/selfpush` the proxy has to strip that prefix.
 
 **Caddy** gets a certificate by itself and passes WebSockets through without extra settings:
 

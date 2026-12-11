@@ -12,7 +12,7 @@ import {
 import { itemKey, keyTask, keyring, keysIdle, publishDeviceKey, receiveKeys, rollKey } from "../../extension/src/rotation.ts";
 import { thumbUrl } from "../../extension/src/thumbs.ts";
 import {
-  clearCredentials, getHistory, getSettings, mutateHistory, updateSettings, type HistoryItem, type Push,
+  clearCredentials, getHistory, isWebUrl, getSettings, mutateHistory, updateSettings, type HistoryItem, type Push,
 } from "../../extension/src/store.ts";
 import { finishLogin, redirectUri, startLogin } from "./login.ts";
 import { defaultDeviceName, ext } from "./platform.ts";
@@ -64,7 +64,15 @@ async function connectRelay(input: string) {
   const relay = normalizeRelay(input);
   const cfg = await fetchConfig(relay);
   const s = await getSettings();
-  if (s.relay && s.relay !== relay) await clearCredentials();
+  if (s.relay && s.relay !== relay) {
+    // The key belongs to the old relay. Keeping it would sign in to the new relay with a key
+    // its devices don't have, and the setup page (where the user would pair) is hidden once ready.
+    await clearCredentials();
+    await updateSettings({
+      key: undefined, oldKeys: undefined,
+      deviceKey: undefined, deviceKeyPub: undefined, deviceKeyPublished: undefined,
+    });
+  }
   await updateSettings({ relay, issuer: cfg.issuer, signedOutReason: undefined });
 }
 
@@ -88,6 +96,9 @@ async function setKey(raw: Uint8Array) {
   await updateSettings({ key: b64encode(raw), oldKeys: undefined, wrongKeyNotified: false, lastCreated: undefined });
   await ext.storage.local.set({ history: [] });
   await render();
+  // The WebSocket may already be open (it connects as soon as there is a token), so its onopen
+  // catch-up ran before the key existed. Fetch what arrived since then.
+  void catchUp();
 }
 
 $("codeForm").onsubmit = (ev) => {
@@ -484,7 +495,8 @@ async function open(it: HistoryItem, meta: HTMLElement) {
   const p = it.payload;
   if (!p) return;
   if (p.type === "note") { await navigator.clipboard.writeText(p.body); flash(meta, "Copied"); }
-  else if (p.type === "link") window.open(p.url, "_blank", "noopener,noreferrer");
+  else if (p.type === "link" && isWebUrl(p.url)) window.open(p.url, "_blank", "noopener,noreferrer");
+  else if (p.type === "link") { await navigator.clipboard.writeText(p.url); flash(meta, "Copied"); }
   else if (it.fileId) { flash(meta, "Decrypting…", 60_000); await save(it); flash(meta, "Saved"); }
 }
 

@@ -48,6 +48,8 @@ const UPLOAD_GRACE_MS = 24 * 3600 * 1000;
 export const HOUR = 3600 * 1000;
 const PAIR_TTL = 5 * 60 * 1000;
 const MAX_OPEN_PAIRS = 5;
+/** A rotation names at most one box per remaining device; more than this is a malformed request. */
+const MAX_KEY_BOXES = 100;
 
 type Device = { id: string; name: string; kind: string; fcm_token: string | null; up_sub: string | null; created: number };
 type WebPushSub = { endpoint: string; p256dh: string; auth: string };
@@ -274,7 +276,7 @@ export class Relay {
 
   private async register(req: Request): Promise<Response> {
     const b = (await req.json().catch(() => ({}))) as { ssoAccessToken?: string; name?: string; kind?: string };
-    if (!b.ssoAccessToken || !b.name || (b.kind !== "browser" && b.kind !== "android")) return err(400, "bad request");
+    if (!b.ssoAccessToken || typeof b.name !== "string" || !b.name.trim() || (b.kind !== "browser" && b.kind !== "android")) return err(400, "bad request");
     const email = await verifySso(b.ssoAccessToken, this.env.OIDC_ISSUER, this.env.ALLOWED_EMAIL);
     if (!email) return err(403, "sso rejected");
     const id = randomId(9);
@@ -298,7 +300,8 @@ export class Relay {
       const prior = this.sql.exec<Push>("SELECT * FROM pushes WHERE file_id = ?", b.fileId).toArray()[0];
       if (prior) {
         // The same sender posting again is a retry whose first response was lost: answer with the push it made.
-        if (prior.sender === dev.id) return json(prior, 200);
+        // A different target is not a retry: the file can only belong to one push.
+        if (prior.sender === dev.id && prior.target === target) return json(prior, 200);
         return err(409, "file already attached to a push");
       }
     }
@@ -331,6 +334,7 @@ export class Relay {
     if (!pairBytes(b?.rid, 16) || !pairBytes(b?.oldKeyId, 8) || !pairBytes(b?.newKeyId, 8) || !Array.isArray(b?.boxes) || !b.boxes.length) {
       return err(400, "bad rotation");
     }
+    if (b.boxes.length > MAX_KEY_BOXES) return err(400, "too many boxes");
     const devices = new Set(this.sql.exec<{ id: string }>("SELECT id FROM devices").toArray().map((d) => d.id));
     const seen = new Set<string>();
     for (const x of b.boxes) {

@@ -58,6 +58,11 @@ const groupOf = (h: HistoryItem) => (h.payload?.type === "file" ? h.payload.file
  * can be saved as a whole. Items past the first HISTORY_MAX lose their preview image to stay well inside the
  * storage quota (chrome.storage.local: 10 MB, localStorage: 5 MB): about 0.5 KB each without it.
  */
+/** Links from other devices are opened only when they are web pages; anything else (javascript:, file:, …) is copied instead. */
+export function isWebUrl(url: string): boolean {
+  try { return ["http:", "https:"].includes(new URL(url).protocol); } catch { return false; }
+}
+
 export function trimHistory(sorted: HistoryItem[]): HistoryItem[] {
   const out: HistoryItem[] = [];
   const groups = new Set<string>();
@@ -82,11 +87,18 @@ export async function getSettings(): Promise<Settings> {
   return ((await ext.storage.local.get("settings")).settings as Settings | undefined) ?? {};
 }
 
-export async function updateSettings(patch: Partial<Settings>): Promise<Settings> {
-  const s = { ...(await getSettings()), ...patch };
-  for (const k of Object.keys(s) as (keyof Settings)[]) if (s[k] === undefined) delete s[k];
-  await ext.storage.local.set({ settings: s });
-  return s;
+// Settings are read, merged and written back; two writers at once (a key roll and a catch-up
+// advancing lastCreated) would otherwise each overwrite the other's change.
+let settingsChain: Promise<unknown> = Promise.resolve();
+export function updateSettings(patch: Partial<Settings>): Promise<Settings> {
+  const next = settingsChain.then(async () => {
+    const s = { ...(await getSettings()), ...patch };
+    for (const k of Object.keys(s) as (keyof Settings)[]) if (s[k] === undefined) delete s[k];
+    await ext.storage.local.set({ settings: s });
+    return s;
+  });
+  settingsChain = next.catch(() => {});
+  return next;
 }
 
 export async function getHistory(): Promise<HistoryItem[]> {

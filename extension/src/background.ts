@@ -6,7 +6,7 @@ import { ext, IS_FIREFOX } from "./platform.ts";
 import { describe, retryUndecrypted, sendPayload, toItem, type Msg } from "./push.ts";
 import { itemKey, keyTask, keyring, keysIdle, publishDeviceKey, receiveKeys, rollKey } from "./rotation.ts";
 import { thumbUrl } from "./thumbs.ts";
-import { getHistory, getSettings, mutateHistory, clearCredentials, updateSettings, type HistoryItem, type Push, type Settings } from "./store.ts";
+import { getHistory, isWebUrl, getSettings, mutateHistory, clearCredentials, updateSettings, type HistoryItem, type Push, type Settings } from "./store.ts";
 
 const PING_MS = 20_000;
 const WATCHDOG = "selfpush-watchdog";
@@ -222,7 +222,7 @@ async function act(id: string) {
   const p = item?.payload;
   if (!p) return;
   if (p.type === "note") await copyText(p.body);
-  else if (p.type === "link") await ext.tabs.create({ url: p.url });
+  else if (p.type === "link") await (isWebUrl(p.url) ? ext.tabs.create({ url: p.url }) : copyText(p.url));
   else if (p.type === "file" && item.fileId) await saveFile(item);
 }
 

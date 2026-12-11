@@ -99,8 +99,8 @@ test("history keeps every file of a recent group, without previews past the firs
   assert.equal(trimHistory(plain).length, HISTORY_MAX);
 });
 
-test("a key kept for reading goes just before the key it replaced; the oldest drops out", () => {
-  assert.deepEqual(withOldKey(["K", "a", "b", "c", "d"], "K", "B"), ["B", "K", "a", "b", "c"]);
+test("a key kept for reading goes next to the key it replaced, which stays first; the oldest drops out", () => {
+  assert.deepEqual(withOldKey(["K", "a", "b", "c", "d"], "K", "B"), ["K", "B", "a", "b", "c"]);
   assert.deepEqual(withOldKey(["x", "y", "z", "w", "K"], "K", "B"), ["x", "y", "z", "w", "B"]);
   assert.deepEqual(withOldKey(["x"], "K", "B"), ["B", "x"]);
 });
@@ -122,6 +122,28 @@ test("two rolls of the same key at once: the lower new key wins and the other is
   assert.equal(s.key, b64encode(low));
   assert.equal(s.oldKeys!.length, OLD_KEYS_MAX);
   assert.deepEqual(s.oldKeys!.slice(0, 2).sort(), [b64encode(high), b64encode(k)].sort(), "both other keys kept, newest first");
+});
+
+test("a key kept for reading doesn't hide the key just left from the concurrent-roll tie-break", async () => {
+  const relay = fakeRelay();
+  const dev = await generateDeviceKey();
+  const k = rawKey();
+  // Three rolls of k at once, with new key ids in the order low < mid < high.
+  const pool: Uint8Array[] = [];
+  while (pool.length < 3) {
+    const r = rawKey();
+    if (pool.every((p) => !p.every((b, i) => b === r[i]))) pool.push(r);
+  }
+  const byId = (await Promise.all(pool.map(async (r) => ({ r, id: await keyId(r) })))).sort((a, b) => (a.id < b.id ? -1 : 1));
+  const [low, mid, high] = byId.map((x) => x.r);
+  await reset({ key: b64encode(k), oldKeys: [b64encode(rawKey())], deviceKey: dev.pkcs8, deviceKeyPub: dev.pub });
+  // mid is adopted; high is kept for reading; low must still win, because k stays the first old key.
+  for (const [i, n] of [mid, high, low].entries()) {
+    const box = await sealRotationBox(k, n, `rid${i}`, "me", dev.pub);
+    relay.keyBoxes.push({ rid: `rid${i}`, sender: "x", created: i, oldKeyId: await keyId(k), newKeyId: await keyId(n), ...box });
+  }
+  assert.deepEqual(await receiveKeys(), { adopted: true, learned: true });
+  assert.equal((await getSettings()).key, b64encode(low), "the lowest new key wins");
 });
 
 test("a history item's key is looked up by its keyId; older items ask the relay", async () => {

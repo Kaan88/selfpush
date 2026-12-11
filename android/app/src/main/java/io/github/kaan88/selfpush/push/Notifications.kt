@@ -44,8 +44,12 @@ object Notifications {
     fun openApp(ctx: Context): PendingIntent =
         PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags())
 
+    /** Only web pages open from a link push; anything else (javascript:, file:, intent:, …) opens the app instead. */
+    fun isWebUrl(url: String?): Boolean = Uri.parse(url.orEmpty()).scheme?.lowercase() in setOf("http", "https")
+
     fun openUrl(ctx: Context, reqCode: Int, url: String): PendingIntent =
-        PendingIntent.getActivity(ctx, reqCode, Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags())
+        if (!isWebUrl(url)) openApp(ctx)
+        else PendingIntent.getActivity(ctx, reqCode, Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags())
 
     fun shareText(ctx: Context, reqCode: Int, text: String): PendingIntent {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)

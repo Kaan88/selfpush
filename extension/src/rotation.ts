@@ -35,12 +35,16 @@ export async function itemKey(s: Settings, item: Pick<HistoryItem, "id" | "keyId
 }
 
 /**
- * Old keys after learning `raw`, a new key for `replaced` that this browser doesn't move to: it goes just before
- * the key it replaced (newest first), and the oldest key drops out if there are too many.
+ * Old keys after learning `raw`, a new key for `replaced` that this browser doesn't move to: it goes next to
+ * the key it replaced, and the oldest key drops out if there are too many. When `replaced` is the key this
+ * browser just left (the first old key), `raw` goes after it: that first place is what the concurrent-roll
+ * tie-break compares against, so the key just left has to stay there.
  */
 export function withOldKey(oldKeys: string[], replaced: string, raw: string): string[] {
   const at = oldKeys.indexOf(replaced);
-  const list = at < 0 ? [raw, ...oldKeys] : [...oldKeys.slice(0, at), raw, ...oldKeys.slice(at)];
+  const list = at < 0 ? [raw, ...oldKeys]
+    : at === 0 ? [oldKeys[0], raw, ...oldKeys.slice(1)]
+    : [...oldKeys.slice(0, at), raw, ...oldKeys.slice(at)];
   return list.slice(0, OLD_KEYS_MAX);
 }
 
