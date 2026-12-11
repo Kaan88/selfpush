@@ -295,7 +295,12 @@ export class Relay {
       const f = this.sql.exec<FileRow>("SELECT * FROM files WHERE id = ?", b.fileId).toArray()[0];
       if (!f?.completed) return err(400, "file not uploaded");
       // Deleting a push deletes its file, so two pushes sharing one file would delete it for each other.
-      if (this.sql.exec("SELECT 1 FROM pushes WHERE file_id = ?", b.fileId).toArray().length) return err(409, "file already attached to a push");
+      const prior = this.sql.exec<Push>("SELECT * FROM pushes WHERE file_id = ?", b.fileId).toArray()[0];
+      if (prior) {
+        // The same sender posting again is a retry whose first response was lost: answer with the push it made.
+        if (prior.sender === dev.id) return json(prior, 200);
+        return err(409, "file already attached to a push");
+      }
     }
     const push: Push = { id: randomId(12), created: this.nextCreated(), sender: dev.id, target, envelope: b.envelope, file_id: b.fileId ?? null };
     this.sql.exec(
@@ -513,6 +518,8 @@ export class Relay {
       if (!parts.length || parts.some((x, i) => x.n !== i + 1)) return err(400, "missing parts");
       const size = await this.blobs.complete(f.id, f.upload_id, parts);
       if (size !== f.size) {
+        // The parts are already joined into the finished object, which an abort no longer removes.
+        await this.blobs.delete(f.id).catch(() => {});
         await this.deleteFile(f.id);
         return err(400, `size mismatch: expected ${f.size}, got ${size}`);
       }

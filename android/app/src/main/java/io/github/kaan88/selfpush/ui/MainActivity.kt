@@ -154,6 +154,8 @@ internal fun applyPairing(p: Pairing): String {
     store.oldKeys = emptyList()
     store.setWrongKey(false)
     if (store.token == null) store.server = normalizeServer(p.server)
+    // Pushes the old key couldn't open may open now.
+    App.instance.let { app -> app.scope.launch { runCatching { app.handler.retryUndecrypted() } } }
     return p.server
 }
 
@@ -414,7 +416,7 @@ private fun PushTab(devices: List<Device>) {
         scope.launch {
             try {
                 val n = queueFileUploads(ctx, uris.map { Outgoing(it) }, target)
-                Toast.makeText(ctx, if (n == 1) "Sending 1 file" else "Sending $n files", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, sendingText(n, uris.size), Toast.LENGTH_SHORT).show()
             } catch (e: Exception) { Toast.makeText(ctx, e.message, Toast.LENGTH_LONG).show() }
         }
     }
@@ -426,7 +428,7 @@ private fun PushTab(devices: List<Device>) {
                 if (files.isEmpty()) { Toast.makeText(ctx, "That folder has no files.", Toast.LENGTH_LONG).show(); return@launch }
                 val n = queueFileUploads(ctx, files, target)
                 val capped = if (files.size >= FOLDER_MAX_FILES) " (the first $FOLDER_MAX_FILES)" else ""
-                Toast.makeText(ctx, "Sending $n files$capped", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, sendingText(n, files.size) + capped, Toast.LENGTH_SHORT).show()
             } catch (e: Exception) { Toast.makeText(ctx, e.message, Toast.LENGTH_LONG).show() }
         }
     }
@@ -559,9 +561,11 @@ private fun HistoryRow(h: HistoryItem) {
     val downloadAction: (() -> Unit)? = if (p?.type == "file" && h.localUri == null && !h.outgoing && file != null) ({
         Toast.makeText(ctx, "Downloading ${file.name}", Toast.LENGTH_SHORT).show()
         app.scope.launch {
-            runCatching { app.api.push(h.id) }.getOrNull()?.file_id?.let {
-                io.github.kaan88.selfpush.work.DownloadWorker.enqueue(app, h.id, it, file, h.keyId)
-            }
+            val push = runCatching { app.api.push(h.id) }.getOrNull() ?: return@launch
+            val fileId = push.file_id ?: return@launch
+            // Older history items have no key id when the key that was current then opened them: find it again.
+            val keyId = h.keyId ?: io.github.kaan88.selfpush.crypto.Keyring.open(app.store.keyring, push.envelope)?.keyId
+            io.github.kaan88.selfpush.work.DownloadWorker.enqueue(app, h.id, fileId, file, keyId)
         }
         Unit
     }) else null

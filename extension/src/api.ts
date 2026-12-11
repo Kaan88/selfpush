@@ -1,7 +1,8 @@
 import { clearCredentials, type Push, type Settings } from "./store.ts";
 
 export class HttpError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  status: number;
+  constructor(status: number, message: string) { super(message); this.status = status; }
 }
 
 export interface Device {
@@ -46,7 +47,9 @@ export async function registerDevice(relay: string, ssoAccessToken: string, name
 }
 
 export class Api {
-  constructor(public relay: string, private token: string) {}
+  relay: string;
+  private token: string;
+  constructor(relay: string, token: string) { this.relay = relay; this.token = token; }
 
   static from(s: Settings): Api {
     if (!s.relay || !s.token) throw new Error("not signed in");
@@ -87,6 +90,7 @@ export class Api {
   }
   revokeDevice(id: string) { return this.json("DELETE", `/api/devices/${encodeURIComponent(id)}`); }
   pushesSince(since: number) { return this.json<Push[]>("GET", `/api/pushes?since=${since}`); }
+  push(id: string) { return this.json<Push>("GET", `/api/pushes/${encodeURIComponent(id)}`); }
   createPush(envelope: string, target: string | null, fileId?: string) {
     return this.json<Push>("POST", "/api/pushes", { envelope, target, ...(fileId ? { fileId } : {}) });
   }

@@ -30,6 +30,8 @@ export interface Relay {
   expirePairs(): Promise<void>;
   socket(token: string): Promise<Socket>;
   close(): Promise<void>;
+  /** Node relay only: the folder holding its database and files. */
+  dataDir?: string;
 }
 
 const TEST_HUB = `
@@ -139,7 +141,7 @@ async function startNode(): Promise<Relay> {
     },
   });
   const base = `http://127.0.0.1:${node.port}`;
-  return client(base, requester((url, init) => fetch(url, init), base), async (token) => {
+  const relay = client(base, requester((url, init) => fetch(url, init), base), async (token) => {
     const ws = new WebSocket(`ws://127.0.0.1:${node.port}/ws`, ["pb", `auth.${token}`]);
     await new Promise<void>((ok, fail) => {
       ws.addEventListener("open", () => ok(), { once: true });
@@ -150,6 +152,8 @@ async function startNode(): Promise<Relay> {
     await node.close();
     await rm(dataDir, { recursive: true, force: true });
   });
+  relay.dataDir = dataDir;
+  return relay;
 }
 
 async function startWorker(): Promise<Relay> {

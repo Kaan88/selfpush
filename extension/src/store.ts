@@ -42,10 +42,41 @@ export interface HistoryItem {
   mine: boolean;
   payload?: Payload;
   error?: string;
-  keyId?: string; // which key opened it, when it wasn't the current one (files need the same key)
+  keyId?: string;   // the key that opened or sealed it (its file needs the same key); older items may lack it
+  notify?: boolean; // couldn't be opened yet: notify if a key that arrives later opens it
 }
 
+/** History entries kept; a group of files counts as one entry. */
 export const HISTORY_MAX = 50;
+/** Hard cap on stored items, so that a few big groups (Android sends up to 500 files at once) stay bounded. */
+export const HISTORY_ITEMS_MAX = 1000;
+
+const groupOf = (h: HistoryItem) => (h.payload?.type === "file" ? h.payload.file.group?.id : undefined);
+
+/**
+ * Keeps the newest HISTORY_MAX entries, where all the files of a group are one entry, so that a received folder
+ * can be saved as a whole. Items past the first HISTORY_MAX lose their preview image to stay well inside the
+ * storage quota (chrome.storage.local: 10 MB, localStorage: 5 MB): about 0.5 KB each without it.
+ */
+export function trimHistory(sorted: HistoryItem[]): HistoryItem[] {
+  const out: HistoryItem[] = [];
+  const groups = new Set<string>();
+  let entries = 0;
+  for (const h of sorted) {
+    if (out.length >= HISTORY_ITEMS_MAX) break;
+    const g = groupOf(h);
+    if (!g || !groups.has(g)) {
+      if (entries >= HISTORY_MAX) continue;
+      entries++;
+      if (g) groups.add(g);
+    }
+    if (out.length >= HISTORY_MAX && h.payload?.type === "file" && h.payload.file.thumb) {
+      const { thumb: _, ...file } = h.payload.file;
+      out.push({ ...h, payload: { ...h.payload, file } });
+    } else out.push(h);
+  }
+  return out;
+}
 
 export async function getSettings(): Promise<Settings> {
   return ((await ext.storage.local.get("settings")).settings as Settings | undefined) ?? {};
@@ -66,9 +97,7 @@ export async function getHistory(): Promise<HistoryItem[]> {
 let chain: Promise<unknown> = Promise.resolve();
 export function mutateHistory(fn: (h: HistoryItem[]) => HistoryItem[]): Promise<HistoryItem[]> {
   const next = chain.then(async () => {
-    const h = fn(await getHistory())
-      .sort((a, b) => b.created - a.created)
-      .slice(0, HISTORY_MAX);
+    const h = trimHistory(fn(await getHistory()).sort((a, b) => b.created - a.created));
     await ext.storage.local.set({ history: h });
     return h;
   });

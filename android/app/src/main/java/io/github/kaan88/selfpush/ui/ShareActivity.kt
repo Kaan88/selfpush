@@ -88,8 +88,8 @@ class ShareActivity : ComponentActivity() {
                                         Account.send(Account.payloadFor(text, subject), target)
                                         Toast.makeText(applicationContext, "Sent", Toast.LENGTH_SHORT).show()
                                     } else {
-                                        queueFileUploads(applicationContext, streams.map { Outgoing(it) }, target)
-                                        Toast.makeText(applicationContext, "Sending…", Toast.LENGTH_SHORT).show()
+                                        val n = queueFileUploads(applicationContext, streams.map { Outgoing(it) }, target)
+                                        Toast.makeText(applicationContext, sendingText(n, streams.size), Toast.LENGTH_SHORT).show()
                                     }
                                     finish()
                                 } catch (e: Exception) {

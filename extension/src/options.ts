@@ -1,10 +1,10 @@
 import qrcode from "qrcode-generator";
-import { Api, HttpError, fetchConfig, normalizeRelay, registerDevice } from "./api.ts";
+import { Api, HttpError, fetchConfig, normalizeRelay, registerDevice, type Device } from "./api.ts";
 import { b64decode, b64encode, derivePairKey, generateKeyBytes, generatePairKeys, openPairBox, pairCheckCode, pairCommit, pairingUri, parsePairingUri } from "./crypto.ts";
 import { discover, login, LOOPBACK_ORIGIN, LOOPBACK_REDIRECT, mayNeedLoopback, originsOf, redirectUrl } from "./oidc.ts";
 import { defaultDeviceName, ext } from "./platform.ts";
 import type { Msg } from "./push.ts";
-import { rollKey, rotationTargets } from "./rotation.ts";
+import { rotationTargets } from "./rotation.ts";
 import { clearCredentials, getSettings, updateSettings } from "./store.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -291,10 +291,16 @@ $<HTMLButtonElement>("signOut").onclick = async () => {
   await render();
 };
 
-/** Rolls a new key to the remaining devices and says who got it and who must pair again. */
-async function roll(reason: string) {
+/**
+ * Rolls a new key to the remaining devices (never to `exclude`) and says who got it and who must pair again. The
+ * background script does the roll, one key task at a time, so it can't race a key arriving from another device.
+ */
+async function roll(reason: string, exclude: string[] = []) {
   info("devicesInfo", "Rolling a new key…");
-  const { sent, missing } = await rollKey();
+  const r = (await ext.runtime.sendMessage({ to: "bg", type: "roll", exclude } satisfies Msg)) as
+    { ok: boolean; error?: string; sent: Device[]; missing: Device[] } | undefined;
+  if (!r?.ok) throw new Error(r?.error ?? "Rolling a new key failed.");
+  const { sent, missing } = r;
   const names = (l: { name: string }[]) => l.map((d) => `"${d.name}"`).join(", ");
   let text = `${reason} New key sent to ${sent.length ? names(sent) : "no other device"}.`;
   if (missing.length) text += ` ${names(missing)} can't take a new key yet (older app or not opened since), so pair ${missing.length === 1 ? "it" : "them"} again with this browser's pairing code.`;
@@ -335,9 +341,19 @@ async function renderDevices() {
         const self = d.id === s.deviceId;
         if (!confirm(self ? `Revoke this browser? It will be signed out.`
           : `Revoke "${d.name}"? It will be signed out, and your other devices get a new encryption key, so a copy of the old key can't read new pushes.`)) return;
-        await Api.from(s).revokeDevice(d.id).catch(() => {});
-        if (self) { await clearCredentials("You revoked this browser."); await render(); return; }
-        await guarded(b, "devicesInfo", () => roll(`"${d.name}" was revoked.`));
+        if (self) {
+          await Api.from(s).revokeDevice(d.id).catch(() => {});
+          await clearCredentials("You revoked this browser.");
+          await render();
+          return;
+        }
+        await guarded(b, "devicesInfo", async () => {
+          // A device that is still signed in must not get the new key, so a failed revoke stops here.
+          try { await Api.from(s).revokeDevice(d.id); } catch (e) {
+            throw new Error(`Couldn't revoke "${d.name}" (${(e as Error).message ?? e}). No new key was rolled; try again.`);
+          }
+          await roll(`"${d.name}" was revoked.`, [d.id]);
+        });
         await renderDevices();
       };
       li.append(label, b);

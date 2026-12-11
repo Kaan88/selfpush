@@ -1,6 +1,8 @@
 // API tests for devices, pushes, files and retention (docs/protocol.md §2).
 import assert from "node:assert/strict";
 import { test as nodeTest } from "node:test";
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
 import { relayKind, startRelay, type Relay } from "./harness.ts";
 import {
   deviceKeyMac, generateDeviceKey, generateKeyBytes, importDeviceKey, keyId, openRotationBox, sealRotationBox, verifyDeviceKeyMac,
@@ -156,6 +158,10 @@ test("files: chunked upload, missing parts, size mismatch, range download, abort
   await ok(req("PUT", `/api/files/${wrong}/parts/1`, a, bytes(40)));
   await fail(req("POST", `/api/files/${wrong}/complete`, a, {}), 400, /size mismatch: expected 50, got 40/);
   await fail(req("GET", `/api/files/${wrong}`, a), 404);
+  if (relay.dataDir) {
+    const left = await readdir(join(relay.dataDir, "files")).catch(() => [] as string[]);
+    assert.deepEqual(left.filter((n) => n.includes(wrong)), [], "the joined file is removed from disk too");
+  }
 
   // Aborting an upload.
   const { fileId: aborted } = await ok(req("POST", "/api/files", a, { size: 10 }), 201);
@@ -195,6 +201,9 @@ test("file pushes: need a completed file, one push per file, deleting the push d
   assert.equal(first.file_id, fileId);
   // A second push can't claim the same file, or deleting either push would delete it for both.
   await fail(req("POST", "/api/pushes", b, { envelope: "g", fileId }), 409, /already attached/);
+  // The same sender posting again is a retry after a lost response: it gets the push it already made.
+  const again = await ok(req("POST", "/api/pushes", a, { envelope: "f2", fileId }), 200);
+  assert.equal(again.id, first.id);
   // Aborting an upload can't remove a file that a push already uses (a client retrying after a lost response).
   await fail(req("DELETE", `/api/files/${fileId}`, a), 409, /belongs to a push/);
   assert.equal((await req("GET", `/api/files/${fileId}`, b)).status, 200);

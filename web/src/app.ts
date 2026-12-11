@@ -3,13 +3,13 @@
 import { Api, HttpError, fetchConfig, normalizeRelay } from "../../extension/src/api.ts";
 import {
   b64decode, b64encode, decryptPushAny, derivePairKey, generatePairKeys, keyFromB64, keyId, openPairBox,
-  pairCheckCode, pairCommit, parsePairingUri, type FileMeta,
+  pairCheckCode, pairCommit, parsePairingUri,
 } from "../../extension/src/crypto.ts";
 import { downloadFile, safePath } from "../../extension/src/files.ts";
 import {
-  describe, discardUpload, formatSize, getPendingUploads, sendFiles, sendPayload, toItem, type Outgoing,
+  describe, discardUpload, formatSize, getPendingUploads, retryUndecrypted, sendFiles, sendPayload, toItem, type Outgoing,
 } from "../../extension/src/push.ts";
-import { keyring, publishDeviceKey, receiveKeys, rollKey } from "../../extension/src/rotation.ts";
+import { itemKey, keyTask, keyring, keysIdle, publishDeviceKey, receiveKeys, rollKey } from "../../extension/src/rotation.ts";
 import { thumbUrl } from "../../extension/src/thumbs.ts";
 import {
   clearCredentials, getHistory, getSettings, mutateHistory, updateSettings, type HistoryItem, type Push,
@@ -228,13 +228,18 @@ function disconnect() {
   if (ws) { const w = ws; ws = null; w.onclose = null; try { w.close(); } catch { /* closed */ } }
 }
 
-async function syncKeys() {
-  try {
-    await publishDeviceKey();
-    if (await receiveKeys()) notify("key-rolled", "selfpush: new key", "Another device rolled a new encryption key. This browser now uses it.");
-  } catch (e) {
-    if ((e as { status?: number }).status !== 401) console.warn("selfpush: keys", e);
-  }
+/** Takes new keys (queued with key rolls, so both never write keys at once), then opens pushes that came first. */
+function syncKeys(): Promise<void> {
+  return keyTask(async () => {
+    try {
+      await publishDeviceKey();
+      const { adopted, learned } = await receiveKeys();
+      if (adopted) notify("key-rolled", "selfpush: new key", "Another device rolled a new encryption key. This browser now uses it.");
+      if (learned) notifyItems((await retryUndecrypted()).notify);
+    } catch (e) {
+      if ((e as { status?: number }).status !== 401) console.warn("selfpush: keys", e);
+    }
+  });
 }
 
 function catchUp(): Promise<void> {
@@ -261,6 +266,7 @@ function catchUp(): Promise<void> {
 }
 
 async function receive(pushes: Push[], live: boolean) {
+  await keysIdle(); // a key arriving right now may be the one these pushes need
   const s = await getSettings();
   if (!s.key) return;
   const known = new Set((await getHistory()).map((h) => h.id));
@@ -270,17 +276,23 @@ async function receive(pushes: Push[], live: boolean) {
     if (known.has(p.id)) continue;
     try {
       const { payload, key } = await decryptPushAny(keys, p);
-      const item = toItem(p, s.deviceId, payload);
-      if (key !== s.key) item.keyId = await keyId(b64decode(key));
-      items.push(item);
+      items.push(toItem(p, s.deviceId, payload, undefined, await keyId(b64decode(key))));
     } catch {
-      items.push(toItem(p, s.deviceId, undefined, "decrypt"));
+      // Kept, and tried again when a new key arrives (syncKeys).
+      const item = toItem(p, s.deviceId, undefined, "decrypt");
+      if (live && !item.mine) item.notify = true;
+      items.push(item);
     }
   }
   await updateSettings({ lastCreated: Math.max(s.lastCreated ?? 0, ...pushes.map((p) => p.created)) });
   if (!items.length) return;
   await mutateHistory((h) => [...items.filter((i) => !h.some((x) => x.id === i.id)), ...h]);
-  if (!live || !document.hidden) return;
+  if (live) notifyItems(items);
+}
+
+/** Notifies received items while the tab is in the background; a group of files is one notification. */
+function notifyItems(items: HistoryItem[]) {
+  if (!document.hidden) return;
   const groups = new Set<string>();
   for (const it of items) {
     if (it.mine || !it.payload) continue;
@@ -473,7 +485,7 @@ async function open(it: HistoryItem, meta: HTMLElement) {
   if (!p) return;
   if (p.type === "note") { await navigator.clipboard.writeText(p.body); flash(meta, "Copied"); }
   else if (p.type === "link") window.open(p.url, "_blank", "noopener,noreferrer");
-  else if (it.fileId) { flash(meta, "Decrypting…", 60_000); await save(it.fileId, p.file, it.keyId); flash(meta, "Saved"); }
+  else if (it.fileId) { flash(meta, "Decrypting…", 60_000); await save(it); flash(meta, "Saved"); }
 }
 
 const flashes = new WeakMap<HTMLElement, { text: string; timer: ReturnType<typeof setTimeout> }>();
@@ -485,11 +497,13 @@ function flash(el: HTMLElement, text: string, ms = 1500) {
   flashes.set(el, { text: original, timer: setTimeout(() => { el.textContent = original; flashes.delete(el); }, ms) });
 }
 
-async function save(fileId: string, meta: FileMeta, kid?: string) {
+async function save(it: HistoryItem) {
+  const meta = it.payload?.type === "file" ? it.payload.file : undefined;
+  if (!it.fileId || !meta) return;
   const s = await getSettings();
-  let key = s.key!;
-  if (kid) for (const k of keyring(s)) if (await keyId(b64decode(k)) === kid) key = k;
-  const blob = await downloadFile(Api.from(s), await keyFromB64(key), fileId, meta);
+  const api = Api.from(s);
+  const key = await itemKey(s, it, (id) => api.push(id));
+  const blob = await downloadFile(api, await keyFromB64(key), it.fileId, meta);
   const url = URL.createObjectURL(blob);
   const a = Object.assign(document.createElement("a"), { href: url, download: safePath(meta).replaceAll("/", "_") });
   document.body.append(a);
@@ -514,7 +528,7 @@ $("notifyBtn").onclick = () => { if (typeof Notification !== "undefined") void N
 $("rollBtn").onclick = async () => {
   if (!confirm("Roll a new encryption key? Your other devices get it automatically; devices with an older app must be paired again.")) return;
   try {
-    const { sent, missing } = await rollKey();
+    const { sent, missing } = await keyTask(() => rollKey());
     const names = (l: { name: string }[]) => l.map((d) => `"${d.name}"`).join(", ");
     let text = `New key sent to ${sent.length ? names(sent) : "no other device"}.`;
     if (missing.length) text += ` Pair ${names(missing)} again with a pairing code.`;

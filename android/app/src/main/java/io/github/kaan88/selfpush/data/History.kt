@@ -19,8 +19,14 @@ data class HistoryItem(
     val payload: Payload? = null,
     /** content:// or file URI of a downloaded file. */
     val localUri: String? = null,
-    /** Id of the key that opened it, when that wasn't the current key (files need the same key). */
+    /**
+     * Id of the key that opened or sealed it (its file needs the same key). Items saved by older versions
+     * only have it when that wasn't the then-current key.
+     */
     val keyId: String? = null,
+    /** While [payload] is null: the envelope and file id, to try again when this phone gets a new key. */
+    val envelope: String? = null,
+    val fileId: String? = null,
 )
 
 /** Last 50 pushes, newest first, in a JSON file. */

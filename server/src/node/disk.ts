@@ -66,10 +66,13 @@ export async function diskBlobs(dir: string): Promise<Blobs> {
           for await (const chunk of r) { await out.write(chunk as Buffer); size += (chunk as Buffer).length; }
         }
         await out.sync();
-      } finally {
-        await out.close();
+      } catch (e) {
+        await out.close().catch(() => {});
+        await rm(tmp, { force: true });
+        throw e;
       }
-      await rename(tmp, join(files, id));
+      await out.close();
+      await rename(tmp, join(files, safe(id)));
       await rm(partDir, { recursive: true, force: true });
       return size;
     },

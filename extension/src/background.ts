@@ -1,10 +1,10 @@
 // Background (Chrome: service worker, Firefox: event page).
 import { Api } from "./api.ts";
-import { b64decode, decryptPushAny, keyFromB64, keyId, type FileMeta } from "./crypto.ts";
+import { b64decode, decryptPushAny, keyFromB64, keyId } from "./crypto.ts";
 import { downloadFile, safePath } from "./files.ts";
 import { ext, IS_FIREFOX } from "./platform.ts";
-import { describe, sendPayload, toItem, type Msg } from "./push.ts";
-import { keyring, publishDeviceKey, receiveKeys } from "./rotation.ts";
+import { describe, retryUndecrypted, sendPayload, toItem, type Msg } from "./push.ts";
+import { itemKey, keyTask, keyring, keysIdle, publishDeviceKey, receiveKeys, rollKey } from "./rotation.ts";
 import { thumbUrl } from "./thumbs.ts";
 import { getHistory, getSettings, mutateHistory, clearCredentials, updateSettings, type HistoryItem, type Push, type Settings } from "./store.ts";
 
@@ -113,22 +113,34 @@ function catchUp(notify = true): Promise<void> {
 
 // ---------- receiving ----------
 
-/** Publishes this browser's device key and opens any new key waiting for it (docs/key-rotation.md). */
-async function syncKeys() {
-  try {
-    await publishDeviceKey();
-    if (await receiveKeys()) {
-      await ext.notifications.create("key-rolled", {
-        type: "basic", iconUrl: ICON, title: "selfpush: new key",
-        message: "Another device rolled a new encryption key after removing a device. This browser now uses it.",
-      });
+/**
+ * Publishes this browser's device key and opens any new key waiting for it (docs/key-rotation.md), then opens
+ * pushes that came before their key did. Queued with key rolls (keyTask), so both never write keys at once.
+ */
+function syncKeys(): Promise<void> {
+  return keyTask(async () => {
+    try {
+      await publishDeviceKey();
+      const { adopted, learned } = await receiveKeys();
+      if (adopted) {
+        await ext.notifications.create("key-rolled", {
+          type: "basic", iconUrl: ICON, title: "selfpush: new key",
+          message: "Another device rolled a new encryption key after removing a device. This browser now uses it.",
+        });
+      }
+      if (learned) {
+        const { opened, notify, left } = await retryUndecrypted();
+        if (opened.length && !left) await ext.notifications.clear("wrong-key").catch(() => {});
+        await notifyItems(notify);
+      }
+    } catch (e) {
+      if ((e as { status?: number }).status !== 401) console.warn("selfpush: keys", e);
     }
-  } catch (e) {
-    if ((e as { status?: number }).status !== 401) console.warn("selfpush: keys", e);
-  }
+  });
 }
 
 async function receive(pushes: Push[], notify: boolean) {
+  await keysIdle(); // a key arriving right now may be the one these pushes need
   const s = await getSettings();
   if (!s.key) return;
   const known = new Set((await getHistory()).map((h) => h.id));
@@ -139,11 +151,12 @@ async function receive(pushes: Push[], notify: boolean) {
     if (known.has(p.id)) continue;
     try {
       const { payload, key } = await decryptPushAny(keys, p);
-      const item = toItem(p, s.deviceId, payload);
-      if (key !== s.key) item.keyId = await keyId(b64decode(key));
-      items.push(item);
+      items.push(toItem(p, s.deviceId, payload, undefined, await keyId(b64decode(key))));
     } catch {
-      items.push(toItem(p, s.deviceId, undefined, "decrypt"));
+      // Kept, and tried again when a new key arrives (syncKeys).
+      const item = toItem(p, s.deviceId, undefined, "decrypt");
+      if (notify && !item.mine) item.notify = true;
+      items.push(item);
       if (p.sender !== s.deviceId) wrongKey = true;
     }
   }
@@ -159,7 +172,10 @@ async function receive(pushes: Push[], notify: boolean) {
       message: "A push could not be decrypted. Re-pair this browser with the pairing code from another device.",
     });
   }
-  if (!notify) return;
+  if (notify) await notifyItems(items);
+}
+
+async function notifyItems(items: HistoryItem[]) {
   const groups = new Set<string>();
   for (const it of items) {
     if (it.mine || !it.payload) continue;
@@ -207,7 +223,7 @@ async function act(id: string) {
   if (!p) return;
   if (p.type === "note") await copyText(p.body);
   else if (p.type === "link") await ext.tabs.create({ url: p.url });
-  else if (p.type === "file" && item.fileId) await saveFile(item.fileId, p.file, item.keyId);
+  else if (p.type === "file" && item.fileId) await saveFile(item);
 }
 
 async function ensureOffscreen() {
@@ -240,15 +256,16 @@ async function copyText(text: string) {
 
 const blobUrls = new Map<number, string>();
 
-async function saveFile(fileId: string, meta: FileMeta, kid?: string) {
+async function saveFile(item: HistoryItem) {
   const s = await getSettings();
-  if (!s.relay || !s.token || !s.key) return;
-  let key = s.key;
-  if (kid) for (const k of keyring(s)) if (await keyId(b64decode(k)) === kid) key = k;
+  const fileId = item.fileId, meta = item.payload?.type === "file" ? item.payload.file : undefined;
+  if (!s.relay || !s.token || !s.key || !fileId || !meta) return;
   try {
+    const api = Api.from(s);
+    const key = await itemKey(s, item, (id) => api.push(id));
     let url: string;
     if (IS_FIREFOX) {
-      const blob = await downloadFile(Api.from(s), await keyFromB64(key), fileId, meta);
+      const blob = await downloadFile(api, await keyFromB64(key), fileId, meta);
       url = URL.createObjectURL(blob);
     } else {
       ({ url } = await toOffscreen<{ url: string }>({ to: "offscreen", type: "decrypt", relay: s.relay, token: s.token, key, fileId, meta }));
@@ -322,6 +339,7 @@ ext.runtime.onMessage.addListener((raw, _sender, respond) => {
         return {};
       case "open": await act(msg.id); return {};
       case "send": return { push: await sendPayload(msg.payload, msg.target) };
+      case "roll": return await keyTask(() => rollKey(msg.exclude));
     }
   };
   run().then((r) => respond({ ok: true, ...r }), (e) => respond({ ok: false, error: String(e?.message ?? e) }));

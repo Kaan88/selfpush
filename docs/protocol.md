@@ -79,7 +79,7 @@ Pairing wakes use `{"t":"pair","id":"<request id>"}` over WebSocket, Web Push an
 | POST | `/api/keys` | `{rid, oldKeyId, newKeyId, boxes: [{device, epub, box, mac}]}`: a new key sealed for each remaining device (201; `409` if `rid` was used) |
 | GET | `/api/keys` | new keys waiting for this device: `[{rid, sender, created, oldKeyId, newKeyId, epub, box, mac}]`, oldest first |
 | DELETE | `/api/keys/:rid` | this device has taken (or rejected) that key |
-| POST | `/api/pushes` | `{target?: deviceId\|null, envelope, fileId?}` → push (201). `409` if `fileId` is already used by another push (upload each file once per push) |
+| POST | `/api/pushes` | `{target?: deviceId\|null, envelope, fileId?}` → push (201). `409` if `fileId` is already used by another push (upload each file once per push); the same sender posting the same `fileId` again gets its existing push back (200), so a retry after a lost response is safe |
 | GET | `/api/pushes?since=<ms>` | pushes visible to this device, oldest first, max 500 |
 | GET | `/api/pushes/:id` | one push (used after a phone wake-up) |
 | DELETE | `/api/pushes/:id` | deletes the push and its file everywhere (any of the user's devices may delete any push) |
@@ -165,6 +165,6 @@ Key: 32 bytes, AES-256-GCM. All base64 is **standard with padding** unless marke
   notification either way (tap: open link / share text). File → download, decrypt into
   `Downloads/selfpush/`, notify (tap: open).
 - **Browser, on receive:** a notification. Clicking it copies a note / opens a link /
-  saves a file. Keep the last 50 items in local history in the popup.
+  saves a file. Keep the last 50 items in local history in the popup; all files of one group count as one item (at most 1000 stored), so a whole received folder stays saveable.
 - **Sending:** note, link (current tab), file. Optional target device (default: all).
 - **Deleting** from history calls `DELETE /api/pushes/:id`.

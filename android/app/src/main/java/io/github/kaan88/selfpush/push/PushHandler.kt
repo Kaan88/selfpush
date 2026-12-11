@@ -5,14 +5,13 @@ import android.content.ClipboardManager
 import androidx.core.app.NotificationCompat
 import io.github.kaan88.selfpush.App
 import io.github.kaan88.selfpush.KeyRoller
-import io.github.kaan88.selfpush.crypto.KeyRotation
+import io.github.kaan88.selfpush.crypto.Keyring
 import io.github.kaan88.selfpush.crypto.Payload
-import io.github.kaan88.selfpush.crypto.WrongKeyException
-import io.github.kaan88.selfpush.crypto.openPayload
 import io.github.kaan88.selfpush.data.HistoryItem
 import io.github.kaan88.selfpush.net.Device
 import io.github.kaan88.selfpush.net.Push
 import io.github.kaan88.selfpush.work.DownloadWorker
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -38,8 +37,8 @@ class PushHandler(private val app: App) {
     /** `GET /api/pushes?since=` loop. Only the newest note/link is copied to the clipboard. */
     suspend fun catchUp() {
         if (app.store.token == null) return
-        // New keys first, so pushes sent after a key rotation decrypt.
-        KeyRoller.sync()
+        // New keys first, so pushes sent after a key rotation decrypt. A push that came in before its key gets another try.
+        if (KeyRoller.sync()) retryUndecrypted()
         if (deviceNames.isEmpty()) runCatching { rememberDevices(app.api.devices()) }
         while (true) {
             val list = app.api.pushesSince(app.store.lastSeen)
@@ -63,34 +62,56 @@ class PushHandler(private val app: App) {
         val outgoing = push.sender == store.deviceId
         val ring = store.keyring
         if (ring.isEmpty()) return@withLock
-        // Current key first, then keys from before a rotation; remember which one opened it (files need the same).
-        var used: ByteArray? = null
-        val payload: Payload? = ring.firstNotNullOfOrNull { k ->
-            try {
-                openPayload(k, push.envelope).also { used = k }
-            } catch (e: WrongKeyException) {
-                null
-            } catch (e: Exception) {
-                null // malformed JSON from a newer client: keep it in history as undecryptable
+        // Current key first, then keys from before a rotation; remember which one opened it (its file needs the same).
+        val opened = Keyring.open(ring, push.envelope)
+        if (opened == null) {
+            // Kept with its envelope: it opens later if this phone gets its key after it (see retryUndecrypted).
+            app.history.add(HistoryItem(push.id, push.created, push.sender, outgoing, null, envelope = push.envelope, fileId = push.file_id))
+            if (!outgoing) {
+                store.setWrongKey(true)
+                Notifications.show(app, Notifications.ID_WRONG_KEY,
+                    Notifications.builder(app, Notifications.CH_ALERT)
+                        .setContentTitle("Can't decrypt a push")
+                        .setContentText("Wrong key – re-pair this phone with a pairing code.")
+                        .setContentIntent(Notifications.openApp(app)).setAutoCancel(true).build())
             }
-        }
-        if (payload != null) store.setWrongKey(false)
-        val keyId = used?.takeIf { !it.contentEquals(ring[0]) }?.let { KeyRotation.keyId(it) }
-        app.history.add(HistoryItem(push.id, push.created, push.sender, outgoing, payload, keyId = keyId))
-        if (outgoing) return@withLock
-        if (payload == null) {
-            store.setWrongKey(true)
-            Notifications.show(app, Notifications.ID_WRONG_KEY,
-                Notifications.builder(app, Notifications.CH_ALERT)
-                    .setContentTitle("Can't decrypt a push")
-                    .setContentText("Wrong key – re-pair this phone with a pairing code.")
-                    .setContentIntent(Notifications.openApp(app)).setAutoCancel(true).build())
             return@withLock
         }
-        deliver(push, payload, copy, keyId)
+        store.setWrongKey(false)
+        app.history.add(HistoryItem(push.id, push.created, push.sender, outgoing, opened.payload, keyId = opened.keyId))
+        if (!outgoing) deliver(push, opened.payload, copy, opened.keyId)
     }
 
-    private suspend fun deliver(push: Push, p: Payload, copy: Boolean, keyId: String?) {
+    /**
+     * Tries the pushes in history that no key opened again, after this phone got a key (a push can arrive before
+     * the new key it was sealed with). Opened ones are notified and their files fetched, but nothing is copied.
+     */
+    suspend fun retryUndecrypted() {
+        val failed = app.history.items.value.filter { it.payload == null }
+        if (failed.isEmpty()) return
+        // Items saved by older versions have no envelope: fetch it (outside the lock, it's network).
+        val pushes = failed.mapNotNull { h ->
+            if (h.envelope != null) Push(h.id, h.created, h.sender, envelope = h.envelope, file_id = h.fileId)
+            else try { app.api.push(h.id) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+        }
+        mutex.withLock {
+            val ring = app.store.keyring
+            var opened = 0
+            for (push in pushes) {
+                val o = Keyring.open(ring, push.envelope) ?: continue
+                val h = app.history.items.value.firstOrNull { it.id == push.id && it.payload == null } ?: continue // deleted meanwhile
+                app.history.update(h.id) { it.copy(payload = o.payload, keyId = o.keyId, envelope = null, fileId = null) }
+                opened++
+                if (!h.outgoing) deliver(push, o.payload, copy = false, o.keyId)
+            }
+            if (opened > 0) {
+                app.store.setWrongKey(false)
+                if (app.history.items.value.none { it.payload == null && !it.outgoing }) Notifications.cancel(app, Notifications.ID_WRONG_KEY)
+            }
+        }
+    }
+
+    private suspend fun deliver(push: Push, p: Payload, copy: Boolean, keyId: String) {
         val from = deviceName(push.sender)?.let { "from $it" }
         val nid = Notifications.idFor(push.id)
         when (p.type) {

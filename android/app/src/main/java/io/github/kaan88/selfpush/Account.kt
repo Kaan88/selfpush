@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.browser.customtabs.CustomTabsIntent
 import io.github.kaan88.selfpush.auth.Oidc
 import io.github.kaan88.selfpush.auth.PendingAuth
+import io.github.kaan88.selfpush.crypto.KeyRotation
 import io.github.kaan88.selfpush.crypto.Payload
 import io.github.kaan88.selfpush.crypto.json
 import io.github.kaan88.selfpush.crypto.sealPayload
@@ -81,6 +82,6 @@ object Account {
         val app = App.instance
         val key = app.store.key ?: throw IllegalStateException("No encryption key")
         val push = app.api.createPush(NewPush(target, sealPayload(key, payload)))
-        app.history.add(HistoryItem(push.id, push.created, push.sender, true, payload))
+        app.history.add(HistoryItem(push.id, push.created, push.sender, true, payload, keyId = KeyRotation.keyId(key)))
     }
 }

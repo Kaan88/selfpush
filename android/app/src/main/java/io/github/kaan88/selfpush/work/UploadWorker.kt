@@ -116,7 +116,7 @@ class UploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
                 file = FileMeta(name, mime, size, CHUNK_SIZE, b64encode(noncePrefix), Thumbs.make(file, mime),
                     inputData.getString("relPath"), group))
             val push = app.api.createPush(NewPush(target, sealPayload(key, payload), id))
-            app.history.add(HistoryItem(push.id, push.created, push.sender, true, payload))
+            app.history.add(HistoryItem(push.id, push.created, push.sender, true, payload, keyId = kid))
             Notifications.cancel(applicationContext, nid)
             file.delete(); stateFile.delete()
             return Result.success()

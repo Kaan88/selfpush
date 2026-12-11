@@ -20,6 +20,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import io.github.kaan88.selfpush.App
 import io.github.kaan88.selfpush.crypto.FileMeta
+import io.github.kaan88.selfpush.crypto.Keyring
 import io.github.kaan88.selfpush.crypto.WrongKeyException
 import io.github.kaan88.selfpush.crypto.json
 import io.github.kaan88.selfpush.crypto.decryptFile
@@ -45,10 +46,13 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
         val app = applicationContext as App
         val fileId = inputData.getString("fileId") ?: return Result.failure()
         val m = meta
-        // A file sent before a key rotation needs the key that sealed its push.
+        // The file is sealed with the key that opened its push, which may have been replaced since.
+        // (Work queued by older versions without a key id ran with the current key.)
         val kid = inputData.getString("keyId")
-        val key = (kid?.let { k -> app.store.keyring.firstOrNull { io.github.kaan88.selfpush.crypto.KeyRotation.keyId(it) == k } } ?: app.store.key)
-            ?: return Result.failure()
+        val key = if (kid == null) app.store.key ?: return Result.failure()
+            else Keyring.find(app.store.keyring, kid) ?: run {
+                fail(m, "Can't decrypt: this phone no longer has the key it was sent with"); return Result.failure()
+            }
         try { setForeground(getForegroundInfo()) } catch (e: Exception) { /* background start not allowed: run anyway */ }
 
         var target: Target? = null

@@ -2,6 +2,7 @@ package io.github.kaan88.selfpush
 
 import android.util.Log
 import io.github.kaan88.selfpush.crypto.KeyRotation
+import io.github.kaan88.selfpush.crypto.Keyring
 import io.github.kaan88.selfpush.crypto.WebPush
 import io.github.kaan88.selfpush.crypto.b64urlDecode
 import io.github.kaan88.selfpush.crypto.b64urlEncode
@@ -85,7 +86,7 @@ object KeyRoller {
         publishLocked()
     }
 
-    /** Opens new keys waiting for this phone. Returns true when the current key changed. */
+    /** Opens new keys waiting for this phone. Returns true when it got a key (as its current key or for reading). */
     suspend fun receive(): Boolean = lock.withLock {
         val app = App.instance
         val s = app.store
@@ -93,6 +94,7 @@ object KeyRoller {
         if (s.key == null || s.token == null) return@withLock false
         val priv = s.deviceKeyPrivate?.let { WebPush.privateFromPkcs8(it) } ?: return@withLock false
         var changed = false
+        var added = false
         for (w in app.api.waitingKeys()) {
             try {
                 val ring = s.keyring
@@ -107,8 +109,10 @@ object KeyRoller {
                         adopt(raw)
                         changed = true
                     } else {
-                        s.oldKeys = (s.oldKeys + raw).take(OLD_KEYS_MAX)
+                        // Kept for reading only: after the key just left (compared with above), ahead of older keys.
+                        s.oldKeys = Keyring.withReadKey(s.oldKeys, raw, OLD_KEYS_MAX)
                     }
+                    added = true
                 }
             } catch (e: Exception) {
                 Log.w("selfpush", "key box ${w.rid}", e)
@@ -121,18 +125,22 @@ object KeyRoller {
                 .setContentText("Another device removed a device and rolled a new key. This phone now uses it.")
                 .setContentIntent(Notifications.openApp(app)).setAutoCancel(true).build())
         }
-        changed
+        added
     }
 
-    /** Publishes the device key and opens waiting keys; failures are logged (catch-up runs again later). */
-    suspend fun sync() {
-        try {
+    /**
+     * Publishes the device key and opens waiting keys; failures are logged (catch-up runs again later).
+     * Returns true when a key was added, so pushes that couldn't be opened before can be tried again.
+     */
+    suspend fun sync(): Boolean {
+        return try {
             publish()
             receive()
         } catch (e: io.github.kaan88.selfpush.net.UnauthorizedException) {
             throw e
         } catch (e: Exception) {
             Log.w("selfpush", "key sync", e)
+            false
         }
     }
 }

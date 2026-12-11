@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.util.Log
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -29,8 +30,10 @@ import io.github.kaan88.selfpush.crypto.b64urlEncode
 import io.github.kaan88.selfpush.crypto.randomBytes
 import io.github.kaan88.selfpush.net.Device
 import io.github.kaan88.selfpush.work.UploadWorker
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /** Who gets the push: "All devices" (null) or one device. */
 @Composable
@@ -52,12 +55,14 @@ fun TargetPicker(devices: List<Device>, selected: String?, onSelect: (String?) -
     }
 }
 
+/** A file to send, copied into the cache, ready to queue. */
+private class Prepared(val file: File, val name: String, val mime: String, val relPath: String?)
+
 /**
- * Copies [uri] into a private cache file and queues the upload. Copying first means the upload
- * does not depend on a temporary URI grant that ends with the sharing activity.
+ * Copies [uri] into a private cache file. Copying first means the upload does not depend on a
+ * temporary URI grant that ends with the sharing activity.
  */
-suspend fun queueFileUpload(ctx: Context, uri: Uri, target: String?, title: String? = null,
-                            relPath: String? = null, group: FileGroup? = null) = withContext(Dispatchers.IO) {
+private suspend fun prepareUpload(ctx: Context, uri: Uri, relPath: String?): Prepared = withContext(Dispatchers.IO) {
     val cr = ctx.contentResolver
     var name = "file"
     cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
@@ -66,24 +71,52 @@ suspend fun queueFileUpload(ctx: Context, uri: Uri, target: String?, title: Stri
     if (name == "file") uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }?.let { name = it }
     val mime = cr.getType(uri) ?: "application/octet-stream"
     val dest = UploadWorker.newCacheFile(ctx)
-    (cr.openInputStream(uri) ?: error("cannot read $name")).use { input -> dest.outputStream().use { input.copyTo(it) } }
-    UploadWorker.enqueue(ctx, dest.path, name, mime, target, title, relPath, group)
-    name
+    try {
+        (cr.openInputStream(uri) ?: error("Can't read $name")).use { input -> dest.outputStream().use { input.copyTo(it) } }
+    } catch (e: Throwable) {
+        dest.delete(); throw e
+    }
+    Prepared(dest, name, mime, relPath)
 }
 
 /** A file to send and, for files from a folder, its path inside that folder. */
 data class Outgoing(val uri: Uri, val relPath: String? = null)
 
-/** Queues several files as one group (one push each); returns how many were queued. */
+/**
+ * Queues several files as one group (one push each); returns how many were queued. Every file is copied before the
+ * first is queued, so the group's count is the number actually sent: a file that can't be read is left out.
+ * Throws if none can be read.
+ */
 suspend fun queueFileUploads(ctx: Context, files: List<Outgoing>, target: String?): Int {
-    val groupId = if (files.size > 1) b64urlEncode(randomBytes(9)) else null
-    var queued = 0
-    files.forEachIndexed { i, f ->
-        queueFileUpload(ctx, f.uri, target, relPath = f.relPath, group = groupId?.let { FileGroup(it, i, files.size) })
-        queued++
+    val ready = mutableListOf<Prepared>()
+    var firstError: Exception? = null
+    try {
+        for (f in files) {
+            try {
+                ready += prepareUpload(ctx, f.uri, f.relPath)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("selfpush", "can't read ${f.uri}", e)
+                if (firstError == null) firstError = e
+            }
+        }
+    } catch (e: CancellationException) {
+        ready.forEach { it.file.delete() }
+        throw e
     }
-    return queued
+    if (ready.isEmpty()) throw firstError ?: IllegalStateException("No files to send")
+    val groupId = if (ready.size > 1) b64urlEncode(randomBytes(9)) else null
+    ready.forEachIndexed { i, p ->
+        UploadWorker.enqueue(ctx, p.file.path, p.name, p.mime, target, null, p.relPath, groupId?.let { FileGroup(it, i, ready.size) })
+    }
+    return ready.size
 }
+
+/** "Sending 3 files", plus how many of [total] were left out because they couldn't be read. */
+fun sendingText(queued: Int, total: Int): String =
+    (if (queued == 1) "Sending 1 file" else "Sending $queued files") +
+        (if (total > queued) " (${total - queued} couldn't be read)" else "")
 
 /** Most files one folder send takes. */
 const val FOLDER_MAX_FILES = 500
