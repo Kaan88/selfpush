@@ -1,9 +1,10 @@
 // Background (Chrome: service worker, Firefox: event page).
 import { Api } from "./api.ts";
-import { decryptPush, keyFromB64, type FileMeta } from "./crypto.ts";
+import { b64decode, decryptPushAny, keyFromB64, keyId, type FileMeta } from "./crypto.ts";
 import { downloadFile, safeFilename } from "./files.ts";
 import { ext, IS_FIREFOX } from "./platform.ts";
 import { describe, sendPayload, toItem, type Msg } from "./push.ts";
+import { keyring, publishDeviceKey, receiveKeys } from "./rotation.ts";
 import { getHistory, getSettings, mutateHistory, clearCredentials, updateSettings, type HistoryItem, type Push, type Settings } from "./store.ts";
 
 const PING_MS = 20_000;
@@ -45,6 +46,7 @@ async function connect(): Promise<void> {
     try { msg = JSON.parse(ev.data); } catch { return; }
     if (msg.t === "push" && msg.push) void receive([msg.push], true);
     else if (msg.t === "delete" && msg.id) void removeLocal(msg.id);
+    else if (msg.t === "key") void syncKeys();
     else if (msg.t === "pair" && msg.id) {
       void ext.runtime.sendMessage({ type: "pair", id: msg.id }).catch(() => {});
     }
@@ -89,6 +91,7 @@ function catchUp(notify = true): Promise<void> {
   catchingUp = (async () => {
     const s = await getSettings();
     if (!s.relay || !s.token || !s.key) return;
+    await syncKeys();
     try {
       // Pages of up to 500, oldest first.
       let since = s.lastCreated ?? 0;
@@ -109,16 +112,35 @@ function catchUp(notify = true): Promise<void> {
 
 // ---------- receiving ----------
 
+/** Publishes this browser's device key and opens any new key waiting for it (docs/key-rotation.md). */
+async function syncKeys() {
+  try {
+    await publishDeviceKey();
+    if (await receiveKeys()) {
+      await ext.notifications.create("key-rolled", {
+        type: "basic", iconUrl: ICON, title: "selfpush: new key",
+        message: "Another device rolled a new encryption key after removing a device. This browser now uses it.",
+      });
+    }
+  } catch (e) {
+    if ((e as { status?: number }).status !== 401) console.warn("selfpush: keys", e);
+  }
+}
+
 async function receive(pushes: Push[], notify: boolean) {
   const s = await getSettings();
   if (!s.key) return;
   const known = new Set((await getHistory()).map((h) => h.id));
+  const keys = keyring(s);
   const items: HistoryItem[] = [];
   let wrongKey = false;
   for (const p of pushes) {
     if (known.has(p.id)) continue;
     try {
-      items.push(toItem(p, s.deviceId, await decryptPush(s.key, p)));
+      const { payload, key } = await decryptPushAny(keys, p);
+      const item = toItem(p, s.deviceId, payload);
+      if (key !== s.key) item.keyId = await keyId(b64decode(key));
+      items.push(item);
     } catch {
       items.push(toItem(p, s.deviceId, undefined, "decrypt"));
       if (p.sender !== s.deviceId) wrongKey = true;
@@ -161,7 +183,7 @@ async function act(id: string) {
   if (!p) return;
   if (p.type === "note") await copyText(p.body);
   else if (p.type === "link") await ext.tabs.create({ url: p.url });
-  else if (p.type === "file" && item.fileId) await saveFile(item.fileId, p.file);
+  else if (p.type === "file" && item.fileId) await saveFile(item.fileId, p.file, item.keyId);
 }
 
 async function ensureOffscreen() {
@@ -194,16 +216,18 @@ async function copyText(text: string) {
 
 const blobUrls = new Map<number, string>();
 
-async function saveFile(fileId: string, meta: FileMeta) {
+async function saveFile(fileId: string, meta: FileMeta, kid?: string) {
   const s = await getSettings();
   if (!s.relay || !s.token || !s.key) return;
+  let key = s.key;
+  if (kid) for (const k of keyring(s)) if (await keyId(b64decode(k)) === kid) key = k;
   try {
     let url: string;
     if (IS_FIREFOX) {
-      const blob = await downloadFile(Api.from(s), await keyFromB64(s.key), fileId, meta);
+      const blob = await downloadFile(Api.from(s), await keyFromB64(key), fileId, meta);
       url = URL.createObjectURL(blob);
     } else {
-      ({ url } = await toOffscreen<{ url: string }>({ to: "offscreen", type: "decrypt", relay: s.relay, token: s.token, key: s.key, fileId, meta }));
+      ({ url } = await toOffscreen<{ url: string }>({ to: "offscreen", type: "decrypt", relay: s.relay, token: s.token, key, fileId, meta }));
     }
     const dlId = await ext.downloads.download({ url, filename: safeFilename(meta.name), saveAs: false, conflictAction: "uniquify" });
     blobUrls.set(dlId, url);

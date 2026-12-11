@@ -10,6 +10,15 @@ export function keyFromB64(b64: string): Promise<CryptoKey> {
   return k;
 }
 
+/** Tries each key in turn (current first, then keys from before a rotation); returns the one that worked. */
+export async function decryptPushAny(keys: string[], push: Push): Promise<{ payload: Payload; key: string }> {
+  let last: unknown = new Error("no key");
+  for (const key of keys) {
+    try { return { payload: await decryptPush(key, push), key }; } catch (e) { last = e; }
+  }
+  throw last;
+}
+
 export async function decryptPush(keyB64: string, push: Push): Promise<Payload> {
   const p = await openPayload(await keyFromB64(keyB64), push.envelope);
   if (!p || p.v !== 1 || !["note", "link", "file"].includes(p.type)) throw new Error("unsupported payload");

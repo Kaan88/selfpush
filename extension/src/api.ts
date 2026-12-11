@@ -4,7 +4,10 @@ export class HttpError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
-export interface Device { id: string; name: string; kind: "browser" | "android"; created: number }
+export interface Device {
+  id: string; name: string; kind: "browser" | "android"; created: number;
+  keyPub?: string | null; keyId?: string | null; keyMac?: string | null; // device key for key rotation
+}
 export interface PairSummary {
   id: string; name: string; created: number; expires: number;
   state: "waiting" | "accepted" | "revealed" | "done";

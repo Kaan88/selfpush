@@ -4,6 +4,7 @@ import { b64decode, b64encode, derivePairKey, generateKeyBytes, generatePairKeys
 import { discover, login, LOOPBACK_ORIGIN, LOOPBACK_REDIRECT, mayNeedLoopback, originsOf, redirectUrl } from "./oidc.ts";
 import { defaultDeviceName, ext } from "./platform.ts";
 import type { Msg } from "./push.ts";
+import { rollKey, rotationTargets } from "./rotation.ts";
 import { clearCredentials, getSettings, updateSettings } from "./store.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -73,7 +74,7 @@ $<HTMLButtonElement>("connect").onclick = (ev) => {
     const prev = await getSettings();
     await updateSettings({
       relay, issuer: cfg.issuer,
-      ...(key ? { key: b64encode(key), wrongKeyNotified: false } : prev.relay && prev.relay !== relay ? { key: undefined } : {}),
+      ...(key ? { key: b64encode(key), oldKeys: undefined, wrongKeyNotified: false } : prev.relay && prev.relay !== relay ? { key: undefined } : {}),
     });
     info("relayInfo", `Relay OK (pushes kept ${cfg.retentionDays} days).${key ? " Key taken from the pairing code." : ""}`);
     await render();
@@ -120,7 +121,7 @@ $<HTMLButtonElement>("login").onclick = (ev) => {
 
 // ---- 3. key ----
 async function setKey(raw: Uint8Array) {
-  await updateSettings({ key: b64encode(raw), wrongKeyNotified: false, lastCreated: undefined });
+  await updateSettings({ key: b64encode(raw), oldKeys: undefined, wrongKeyNotified: false, lastCreated: undefined });
   await ext.storage.local.set({ history: [] });
   show("pairBox", false);
   await render();
@@ -290,11 +291,28 @@ $<HTMLButtonElement>("signOut").onclick = async () => {
   await render();
 };
 
+/** Rolls a new key to the remaining devices and says who got it and who must pair again. */
+async function roll(reason: string) {
+  info("devicesInfo", "Rolling a new key…");
+  const { sent, missing } = await rollKey();
+  const names = (l: { name: string }[]) => l.map((d) => `"${d.name}"`).join(", ");
+  let text = `${reason} New key sent to ${sent.length ? names(sent) : "no other device"}.`;
+  if (missing.length) text += ` ${names(missing)} can't take a new key yet (older app or not opened since), so pair ${missing.length === 1 ? "it" : "them"} again with this browser's pairing code.`;
+  info("devicesInfo", text, missing.length > 0);
+}
+
+$<HTMLButtonElement>("rollKey").onclick = (ev) => guarded(ev.currentTarget as HTMLButtonElement, "devicesInfo", async () => {
+  if (!confirm("Roll a new encryption key? Your other devices get it automatically; devices with an older app must be paired again.")) return;
+  await roll("Done.");
+  await renderDevices();
+});
+
 async function renderDevices() {
   const s = await getSettings();
   const ul = $("devices");
   try {
     const devs = await Api.from(s).devices();
+    const { missing } = await rotationTargets(s, devs);
     ul.replaceChildren(...devs.map((d) => {
       const li = document.createElement("li");
       const label = document.createElement("span");
@@ -303,14 +321,24 @@ async function renderDevices() {
       meta.className = "muted";
       meta.textContent = ` since ${new Date(d.created).toLocaleDateString()}`;
       label.append(meta);
+      if (missing.some((m) => m.id === d.id)) {
+        const warn = document.createElement("span");
+        warn.className = "muted";
+        warn.textContent = " · needs to be paired again after a key change";
+        warn.title = "This device hasn't published a key for key rotation yet (older app, or it hasn't been online since the last key change).";
+        label.append(warn);
+      }
       const b = document.createElement("button");
       b.textContent = "Revoke";
       b.className = "danger";
       b.onclick = async () => {
-        if (!confirm(`Revoke "${d.name}"? It will be signed out.`)) return;
+        const self = d.id === s.deviceId;
+        if (!confirm(self ? `Revoke this browser? It will be signed out.`
+          : `Revoke "${d.name}"? It will be signed out, and your other devices get a new encryption key, so a copy of the old key can't read new pushes.`)) return;
         await Api.from(s).revokeDevice(d.id).catch(() => {});
-        if (d.id === s.deviceId) await clearCredentials("You revoked this browser.");
-        await render();
+        if (self) { await clearCredentials("You revoked this browser."); await render(); return; }
+        await guarded(b, "devicesInfo", () => roll(`"${d.name}" was revoked.`));
+        await renderDevices();
       };
       li.append(label, b);
       return li;

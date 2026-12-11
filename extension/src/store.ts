@@ -7,6 +7,10 @@ export interface Settings {
   token?: string;           // device token
   deviceId?: string;
   key?: string;             // base64 (standard) 32-byte AES key
+  oldKeys?: string[];       // earlier keys, newest first, to read pushes sent before a key rotation
+  deviceKey?: string;       // this browser's P-256 key for key rotation (PKCS#8, base64url)
+  deviceKeyPub?: string;    // its public point (base64url)
+  deviceKeyPublished?: string; // "<deviceId>:<keyId>" the relay has it MACed under
   clients?: Record<string, OidcClient>; // issuer -> dynamically registered client
   manualClientId?: string;  // user-entered fallback
   manualLoopback?: boolean; // the manual client uses the loopback redirect
@@ -38,6 +42,7 @@ export interface HistoryItem {
   mine: boolean;
   payload?: Payload;
   error?: string;
+  keyId?: string; // which key opened it, when it wasn't the current one (files need the same key)
 }
 
 export const HISTORY_MAX = 50;
