@@ -76,7 +76,7 @@ Pairing wakes use `{"t":"pair","id":"<request id>"}` over WebSocket, Web Push an
 | GET | `/api/devices` | `[{id, name, kind, created}]` |
 | PATCH | `/api/devices/me` | `{name?, webPush?: {endpoint, p256dh, auth}\|null, fcmToken?: string\|null}` (`unifiedPush` is accepted as an old name for `webPush`) |
 | DELETE | `/api/devices/:id` (or `me`) | revoke |
-| POST | `/api/pushes` | `{target?: deviceId\|null, envelope, fileId?}` → push (201) |
+| POST | `/api/pushes` | `{target?: deviceId\|null, envelope, fileId?}` → push (201). `409` if `fileId` is already used by another push (upload each file once per push) |
 | GET | `/api/pushes?since=<ms>` | pushes visible to this device, oldest first, max 500 |
 | GET | `/api/pushes/:id` | one push (used after a phone wake-up) |
 | DELETE | `/api/pushes/:id` | deletes the push and its file everywhere (any of the user's devices may delete any push) |
@@ -84,7 +84,7 @@ Pairing wakes use `{"t":"pair","id":"<request id>"}` over WebSocket, Web Push an
 | PUT | `/api/files/:id/parts/:n` | raw body = encrypted chunk `n-1` (parts are **1-based**) |
 | POST | `/api/files/:id/complete` | after all parts are uploaded |
 | GET | `/api/files/:id` | ciphertext, `Range` supported |
-| DELETE | `/api/files/:id` | abort an upload |
+| DELETE | `/api/files/:id` | abort an upload (`409` once a push uses the file; delete the push instead) |
 
 A push object looks like `{id, created (ms), sender (deviceId), target, envelope, file_id}`.
 A push is visible to a device when `target` is null, or equals that device, or the device

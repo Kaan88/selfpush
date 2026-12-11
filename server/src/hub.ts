@@ -228,6 +228,8 @@ export class Hub extends DurableObject<Env> {
     if (b.fileId) {
       const f = this.sql.exec<FileRow>("SELECT * FROM files WHERE id = ?", b.fileId).toArray()[0];
       if (!f?.completed) return err(400, "file not uploaded");
+      // Deleting a push deletes its file, so two pushes sharing one file would delete it for each other.
+      if (this.sql.exec("SELECT 1 FROM pushes WHERE file_id = ?", b.fileId).toArray().length) return err(409, "file already attached to a push");
     }
     const push: Push = { id: randomId(12), created: this.nextCreated(), sender: dev.id, target, envelope: b.envelope, file_id: b.fileId ?? null };
     this.sql.exec(
@@ -415,7 +417,8 @@ export class Hub extends DurableObject<Env> {
       const obj = await this.env.BUCKET.get(f.id, { range: req.headers });
       if (!obj) return err(404, "gone");
       const headers = new Headers({ "Content-Type": "application/octet-stream", "Accept-Ranges": "bytes", ETag: obj.httpEtag });
-      if (obj.range && "offset" in obj.range) {
+      // R2 can report a range for a plain GET too; only a request with Range gets 206.
+      if (req.headers.has("Range") && obj.range && "offset" in obj.range) {
         const start = obj.range.offset ?? 0;
         const len = obj.range.length ?? obj.size - start;
         headers.set("Content-Range", `bytes ${start}-${start + len - 1}/${obj.size}`);
@@ -426,8 +429,9 @@ export class Hub extends DurableObject<Env> {
       return new Response(obj.body, { headers });
     }
 
-    // DELETE /api/files/:id (abort an upload)
+    // DELETE /api/files/:id (abort an upload). A file that belongs to a push goes with DELETE /api/pushes/:id.
     if (m === "DELETE" && p.length === 3) {
+      if (this.sql.exec("SELECT 1 FROM pushes WHERE file_id = ?", f.id).toArray().length) return err(409, "file belongs to a push");
       await this.deleteFile(f.id);
       return json({ ok: true });
     }
