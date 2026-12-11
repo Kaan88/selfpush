@@ -14,9 +14,10 @@ end-to-end encrypted; the relay only stores ciphertext and deletes it after a TT
  Browser extension ◄──WebSocket── Hub
 ```
 
-- **server/** – Cloudflare Worker (TypeScript). One Durable Object instance holds all
-  state for the single user. Kept free of CF-specific logic where cheap, so a Node/Docker
-  self-hosted port stays possible later (not a goal for v1).
+- **server/** – the relay (TypeScript). `src/relay.ts` holds every route and rule. On Cloudflare
+  (`src/index.ts`, `src/hub.ts`) one Durable Object instance holds all state for the single user,
+  with files in R2. The Docker relay (`src/node/`) runs the same code in Node.js with node:sqlite,
+  files on disk and its own small WebSocket server.
 - **extension/** – MV3 extension (Chrome, Edge, Firefox).
 - **android/** – Kotlin app: share target, Web Push wake-ups via Google push without Firebase, auto clipboard copy.
 
@@ -90,7 +91,7 @@ parts are 8 MiB.
 5. Fallbacks for phones without Play services: UnifiedPush, or a direct connection. ✅ (untested on device)
 6. **v0.1.0** — new reddish icon, GitHub release with signed APK, Chrome Web Store + Firefox Add-ons. ← waiting for the icon
 7. Daily use for a few weeks; fix what comes up.
-8. **v0.2.0** — Docker relay: same API, Node/Bun + SQLite + files on disk, `docker compose up` behind a reverse proxy; one test suite run against both relays.
+8. **v0.2.0** — Docker relay: same API, Node + SQLite + files on disk, `docker compose up` behind a reverse proxy; one test suite run against both relays. ✅ on a branch, waiting for review (docs/docker-setup.md).
 9. F-Droid merge request (~March 2027, after 3 months of maintenance), listing "Cloudflare or Docker" and how selfpush differs from KDE Connect / LocalSend.
 10. Key rotation when a device is revoked (docs/key-rotation.md), image previews, multi-file and folder sends with resumable uploads, and a web client served by the relay (`web/`). ✅ on branches, waiting for review.
 

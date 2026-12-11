@@ -1,5 +1,9 @@
-// Starts a relay for the API tests. Today: the Cloudflare Worker in Miniflare.
-// Test hooks live under /api/test/* and exist only in this test build (TestHub below).
+// Starts a relay for the API tests: the Cloudflare Worker in Miniflare, or with RELAY=node the Node relay
+// (src/node/) on a free port with a temporary data folder. The same tests run against both.
+// Test hooks live under /api/test/* and exist only in these test builds (test/hooks.ts).
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
@@ -31,32 +35,15 @@ export interface Relay {
 const TEST_HUB = `
   import relay from "./src/index.ts";
   import { Hub } from "./src/hub.ts";
+  import { testHook } from "./test/hooks.ts";
   export default relay;
   export class TestHub extends Hub {
     async fetch(req) {
-      const sql = this.ctx.storage.sql;
       const path = new URL(req.url).pathname;
       if (!path.startsWith("/api/test/")) return super.fetch(req);
       const b = req.method === "POST" ? await req.json().catch(() => ({})) : {};
-      if (path === "/api/test/seed") {
-        for (const token of b.tokens) {
-          const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
-          const hash = Array.from(new Uint8Array(bytes), (x) => x.toString(16).padStart(2, "0")).join("");
-          sql.exec("INSERT INTO devices (id, name, kind, token_hash, created) VALUES (?, ?, ?, ?, ?)",
-            token, token, b.kind ?? "browser", hash, Date.now());
-        }
-      } else if (path === "/api/test/expire-pairs") {
-        sql.exec("UPDATE pairing_requests SET expires = ?", Date.now() - 1);
-      } else if (path === "/api/test/age") {
-        sql.exec("UPDATE pushes SET created = created - ?", b.ms);
-        sql.exec("UPDATE files SET created = created - ?", b.ms);
-        sql.exec("UPDATE key_boxes SET created = created - ?", b.ms);
-      } else if (path === "/api/test/alarm") {
-        await this.alarm();
-      } else {
-        return new Response("no such hook", { status: 404 });
-      }
-      return new Response(null, { status: 204 });
+      const ok = await testHook(path, b, this.ctx.storage.sql, () => this.alarm());
+      return new Response(ok ? null : "no such hook", { status: ok ? 204 : 404 });
     }
   }`;
 
@@ -99,7 +86,73 @@ function wrap(ws: WebSocket): Socket {
   };
 }
 
-export async function startRelay(): Promise<Relay> {
+/** Which relay the tests run against: "worker" (default) or "node". */
+export const relayKind = process.env.RELAY === "node" ? "node" : "worker";
+
+export function startRelay(): Promise<Relay> {
+  return relayKind === "node" ? startNode() : startWorker();
+}
+
+function client(base: string, request: Relay["request"], openSocket: (token: string) => Promise<Socket>, close: () => Promise<void>): Relay {
+  const hook = async (name: string, body: unknown = {}) => {
+    const r = await request("POST", `/api/test/${name}`, undefined, body);
+    if (r.status !== 204) throw new Error(`hook ${name}: ${r.status} ${await r.text()}`);
+  };
+  return {
+    request,
+    seed: (tokens, kind = "browser") => hook("seed", { tokens, kind }),
+    age: (ms) => hook("age", { ms }),
+    alarm: () => hook("alarm"),
+    expirePairs: () => hook("expire-pairs"),
+    socket: openSocket,
+    close,
+  };
+}
+
+function requester(send: (url: string, init: RequestInit) => Promise<Response>, base: string): Relay["request"] {
+  return (method, path, token, body, headers = {}) => {
+    const h: Record<string, string> = { ...headers };
+    if (token) h.Authorization = `Bearer ${token}`;
+    let b: BodyInit | undefined;
+    if (body instanceof Uint8Array) b = body;
+    else if (body !== undefined) { b = JSON.stringify(body); h["Content-Type"] = "application/json"; }
+    return send(base + path, { method, headers: h, body: b });
+  };
+}
+
+async function startNode(): Promise<Relay> {
+  const { startNodeRelay } = await import("../src/node/server.ts");
+  const { testHook } = await import("./hooks.ts");
+  const dataDir = await mkdtemp(join(tmpdir(), "selfpush-test-"));
+  const node = await startNodeRelay({
+    dataDir,
+    port: 0,
+    host: "127.0.0.1",
+    schedule: false,
+    config: { RETENTION_DAYS: "7", OIDC_ISSUER: "https://issuer.invalid", ALLOWED_EMAIL: "user@example.com" },
+    async extra(req) {
+      const path = new URL(req.url).pathname;
+      if (!path.startsWith("/api/test/")) return;
+      const b = req.method === "POST" ? await req.json().catch(() => ({})) : {};
+      const ok = await testHook(path, b, node.sql, () => node.relay.alarm());
+      return new Response(ok ? null : "no such hook", { status: ok ? 204 : 404 });
+    },
+  });
+  const base = `http://127.0.0.1:${node.port}`;
+  return client(base, requester((url, init) => fetch(url, init), base), async (token) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${node.port}/ws`, ["pb", `auth.${token}`]);
+    await new Promise<void>((ok, fail) => {
+      ws.addEventListener("open", () => ok(), { once: true });
+      ws.addEventListener("error", () => fail(new Error("websocket handshake failed")), { once: true });
+    });
+    return wrap(ws);
+  }, async () => {
+    await node.close();
+    await rm(dataDir, { recursive: true, force: true });
+  });
+}
+
+async function startWorker(): Promise<Relay> {
   const worker = await build({
     stdin: { resolveDir: fileURLToPath(new URL("..", import.meta.url)), contents: TEST_HUB },
     bundle: true,
@@ -116,30 +169,11 @@ export async function startRelay(): Promise<Relay> {
     bindings: { RETENTION_DAYS: "7", OIDC_ISSUER: "https://issuer.invalid", ALLOWED_EMAIL: "user@example.com" },
   }));
   const base = "http://relay.test";
-  const request: Relay["request"] = (method, path, token, body, headers = {}) => {
-    const h: Record<string, string> = { ...headers };
-    if (token) h.Authorization = `Bearer ${token}`;
-    let b: BodyInit | undefined;
-    if (body instanceof Uint8Array) b = body;
-    else if (body !== undefined) { b = JSON.stringify(body); h["Content-Type"] = "application/json"; }
-    return mf.dispatchFetch(base + path, { method, headers: h, body: b }) as unknown as Promise<Response>;
-  };
-  const hook = async (name: string, body: unknown = {}) => {
-    const r = await request("POST", `/api/test/${name}`, undefined, body);
-    if (r.status !== 204) throw new Error(`hook ${name}: ${r.status} ${await r.text()}`);
-  };
-  return {
-    request,
-    seed: (tokens, kind = "browser") => hook("seed", { tokens, kind }),
-    age: (ms) => hook("age", { ms }),
-    alarm: () => hook("alarm"),
-    expirePairs: () => hook("expire-pairs"),
-    async socket(token) {
-      const r = await mf.dispatchFetch(base + "/ws", { headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": `pb, auth.${token}` } });
-      if (r.status !== 101 || !r.webSocket) throw new Error(`websocket handshake: ${r.status}`);
-      r.webSocket.accept();
-      return wrap(r.webSocket as unknown as WebSocket);
-    },
-    close: () => mf.dispose(),
-  };
+  const request = requester((url, init) => mf.dispatchFetch(url, init as never) as unknown as Promise<Response>, base);
+  return client(base, request, async (token) => {
+    const r = await mf.dispatchFetch(base + "/ws", { headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": `pb, auth.${token}` } });
+    if (r.status !== 101 || !r.webSocket) throw new Error(`websocket handshake: ${r.status}`);
+    r.webSocket.accept();
+    return wrap(r.webSocket as unknown as WebSocket);
+  }, () => mf.dispose());
 }

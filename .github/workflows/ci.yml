@@ -2,9 +2,9 @@ name: Relay and extension
 
 on:
   push:
-    paths: ["server/**", "extension/**", "spec/**", "web/**", ".github/workflows/ci.yml"]
+    paths: ["server/**", "extension/**", "spec/**", "web/**", "Dockerfile", ".dockerignore", "compose.yaml", ".github/workflows/ci.yml"]
   pull_request:
-    paths: ["server/**", "extension/**", "spec/**", "web/**", ".github/workflows/ci.yml"]
+    paths: ["server/**", "extension/**", "spec/**", "web/**", "Dockerfile", ".dockerignore", "compose.yaml", ".github/workflows/ci.yml"]
   workflow_dispatch:
 
 permissions:
@@ -50,3 +50,20 @@ jobs:
       - run: npm run lint:firefox
       - name: Build the web client
         run: node ../web/build.mjs
+
+  # Builds the Docker relay's image and checks that it starts, answers and serves the web client.
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t selfpush-relay .
+      - name: Start the image and check it
+        run: |
+          docker run -d --name relay -p 127.0.0.1:8787:8787 \
+            -e OIDC_ISSUER=https://issuer.invalid -e ALLOWED_EMAIL=user@example.com selfpush-relay
+          for i in $(seq 30); do curl -fsS http://127.0.0.1:8787/health && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8787/api/config | grep -q vapidPublicKey
+          curl -fsS http://127.0.0.1:8787/ | grep -qi "<html"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/api/pushes)" = 401
+      - if: always()
+        run: docker logs relay || true

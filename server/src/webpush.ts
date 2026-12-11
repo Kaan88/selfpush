@@ -6,30 +6,32 @@
 
 const enc = new TextEncoder();
 
-function b64urlDecode(s: string): Uint8Array {
+type Bytes = Uint8Array<ArrayBuffer>;
+
+function b64urlDecode(s: string): Bytes {
   const t = s.replace(/-/g, "+").replace(/_/g, "/");
   return Uint8Array.from(atob(t + "=".repeat((4 - (t.length % 4)) % 4)), (c) => c.charCodeAt(0));
 }
-function concat(...parts: Uint8Array[]): Uint8Array {
+function concat(...parts: Uint8Array[]): Bytes {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let o = 0;
   for (const p of parts) { out.set(p, o); o += p.length; }
   return out;
 }
-async function hkdf(salt: Uint8Array, ikm: Uint8Array, info: Uint8Array, len: number): Promise<Uint8Array> {
-  const k = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
-  return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, k, len * 8));
+async function hkdf(salt: Uint8Array, ikm: Uint8Array, info: Uint8Array, len: number): Promise<Bytes> {
+  const k = await crypto.subtle.importKey("raw", ikm as Bytes, "HKDF", false, ["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: salt as Bytes, info: info as Bytes }, k, len * 8));
 }
 
 export interface UpSubscription { endpoint: string; p256dh: string; auth: string }
 
-export async function encryptWebPush(sub: UpSubscription, plaintext: Uint8Array): Promise<Uint8Array> {
+export async function encryptWebPush(sub: UpSubscription, plaintext: Uint8Array): Promise<Bytes> {
   const uaPublic = b64urlDecode(sub.p256dh); // 65-byte uncompressed point
   const authSecret = b64urlDecode(sub.auth);  // 16 bytes
   const uaKey = await crypto.subtle.importKey("raw", uaPublic, { name: "ECDH", namedCurve: "P-256" }, false, []);
   const as = (await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"])) as CryptoKeyPair;
   const asPublic = new Uint8Array((await crypto.subtle.exportKey("raw", as.publicKey)) as ArrayBuffer);
-  const ecdhAlg = { name: "ECDH", public: uaKey } as unknown as SubtleCryptoDeriveKeyAlgorithm; // types call it $public
+  const ecdhAlg = { name: "ECDH", public: uaKey } as unknown as Parameters<SubtleCrypto["deriveBits"]>[0]; // the Workers types call it $public
   const ecdh = new Uint8Array(await crypto.subtle.deriveBits(ecdhAlg, as.privateKey, 256));
 
   const ikm = await hkdf(authSecret, ecdh, concat(enc.encode("WebPush: info\0"), uaPublic, asPublic), 32);

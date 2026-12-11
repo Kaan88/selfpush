@@ -1,0 +1,17 @@
+# The selfpush relay on your own server. Put it behind an HTTPS reverse proxy (docs/docker-setup.md).
+services:
+  relay:
+    build: .
+    image: selfpush-relay
+    restart: unless-stopped
+    environment:
+      OIDC_ISSUER: https://mail.example.com # your login provider (its "issuer")
+      ALLOWED_EMAIL: you@example.com        # who may add devices; comma-separate several
+      RETENTION_DAYS: "7"                   # pushes and files are deleted after this many days
+    volumes:
+      - selfpush-data:/data
+    ports:
+      - "127.0.0.1:8787:8787"               # only the reverse proxy on this machine reaches it
+
+volumes:
+  selfpush-data:

@@ -1,7 +1,7 @@
 // API tests for devices, pushes, files and retention (docs/protocol.md §2).
 import assert from "node:assert/strict";
 import { test as nodeTest } from "node:test";
-import { startRelay, type Relay } from "./harness.ts";
+import { relayKind, startRelay, type Relay } from "./harness.ts";
 import {
   deviceKeyMac, generateDeviceKey, generateKeyBytes, importDeviceKey, keyId, openRotationBox, sealRotationBox, verifyDeviceKeyMac,
 } from "../../spec/crypto.ts";
@@ -100,12 +100,12 @@ test("devices: list, rename, revoke another device and revoke itself", async () 
   await ok(req("DELETE", `/api/devices/${b}`, a));
   await fail(req("GET", "/api/devices", b), 401);
   // The relay closes the socket with 4001. Miniflare doesn't reliably pass that close frame on to the
-  // client, so this checks the part clients depend on: the revoked socket gets no more pushes.
+  // client, so there this checks the part clients depend on: the revoked socket gets no more pushes.
+  if (relayKind === "node") assert.equal(await sb.closed(), 4001);
   await ok(req("POST", "/api/pushes", a, { envelope: "after revoke" }), 201);
   await assert.rejects(sb.next(500));
   await fail(req("GET", "/api/pushes?since=0", b), 401);
-  const ws = await relay.request("GET", "/ws", undefined, undefined, { Upgrade: "websocket", "Sec-WebSocket-Protocol": `pb, auth.${b}` });
-  assert.equal(ws.status, 401);
+  await assert.rejects(relay.socket(b), /handshake/);
 
   await ok(req("DELETE", "/api/devices/me", c));
   await fail(req("GET", "/api/devices", c), 401);

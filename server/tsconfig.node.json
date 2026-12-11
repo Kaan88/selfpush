@@ -1,0 +1,16 @@
+// Type-checks the Node relay (src/node/) and the shared code it runs, against Node's types instead of Workers'.
+{
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "lib": ["es2022", "dom", "dom.iterable"],
+    "types": ["node"],
+    "noEmit": true,
+    "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true
+  },
+  "include": ["src/node", "src/relay.ts", "src/http.ts"]
+}

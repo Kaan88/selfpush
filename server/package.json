@@ -5,8 +5,11 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "typecheck": "tsc --noEmit",
-    "test": "node --test \"test/*.test.ts\""
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
+    "test": "npm run test:worker && npm run test:node",
+    "test:worker": "node --test \"test/*.test.ts\"",
+    "test:node": "RELAY=node node --test \"test/*.test.ts\"",
+    "start": "node src/node/main.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261203.1",
