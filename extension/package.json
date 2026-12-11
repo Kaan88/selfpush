@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "package": "node scripts/build.mjs --zip",
-    "test": "node --test test/",
+    "test": "node --test \"test/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "lint:firefox": "web-ext lint -s dist/firefox",
     "publish:chrome": "node scripts/publish-chrome.mjs",
