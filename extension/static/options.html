@@ -1,5 +1,5 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <title>selfpush settings</title>
@@ -7,13 +7,13 @@
   <link rel="stylesheet" href="options.css">
 </head>
 <body>
+<header class="top"><div class="brand"><img src="icon.svg" alt=""><span>selfpush</span></div><span class="muted">Settings</span></header>
 <main>
-  <h1>selfpush</h1>
   <p id="banner" class="error hidden"></p>
   <p id="paired" class="hidden" role="status">Paired</p>
 
   <section id="secRelay">
-    <h2>1. Relay</h2>
+    <h2><span class="num">1</span>Relay</h2>
     <label for="relay">Relay URL, or a <code>selfpush://pair?…</code> pairing code</label>
     <div class="row nowrap">
       <input id="relay" type="text" placeholder="https://selfpush.example.workers.dev" spellcheck="false">
@@ -23,7 +23,7 @@
   </section>
 
   <section id="secLogin" class="hidden">
-    <h2>2. Sign in</h2>
+    <h2><span class="num">2</span>Sign in</h2>
     <p class="muted">Login provider: <code id="issuer"></code></p>
     <label for="deviceName">Name of this browser</label>
     <input id="deviceName" type="text" maxlength="64">
@@ -42,7 +42,7 @@
   </section>
 
   <section id="secKey" class="hidden">
-    <h2>3. Encryption key</h2>
+    <h2><span class="num">3</span>Encryption key</h2>
     <p class="muted">All pushes are end-to-end encrypted with a key that only your devices know.</p>
     <div class="row">
       <button id="startPair" class="primary">Approve from another device</button>
@@ -52,7 +52,7 @@
     <div class="row">
       <button id="genKey">This is my first device (create a key)</button>
     </div>
-    <label for="pairUri">…or paste the pairing code from a paired device</label>
+    <label for="pairUri">Or paste the pairing code from a paired device</label>
     <div class="row nowrap">
       <input id="pairUri" type="text" placeholder="selfpush://pair?server=…&amp;key=…" spellcheck="false">
       <button id="useKey">Use key</button>
@@ -61,7 +61,7 @@
   </section>
 
   <section id="secReady" class="hidden">
-    <h2>Connected</h2>
+    <h2><span class="num done">✓</span>Connected</h2>
     <p class="muted">Relay: <code id="readyRelay"></code></p>
     <div class="row">
       <button id="showPair">Show pairing code</button>

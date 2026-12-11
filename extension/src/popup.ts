@@ -18,6 +18,11 @@ function status(text: string, isError = false) {
   el.className = isError ? "error" : "muted";
 }
 const target = () => $<HTMLSelectElement>("target").value || null;
+/** "Sent to Pixel 8." or "Sent to all devices." */
+const sentTo = (what = "Sent") => {
+  const sel = $<HTMLSelectElement>("target");
+  return `${what} to ${sel.value ? sel.selectedOptions[0]?.textContent : "all devices"}.`;
+};
 
 async function busy(btn: HTMLButtonElement, fn: () => Promise<unknown>) {
   btn.disabled = true;
@@ -54,17 +59,25 @@ async function init() {
   $<HTMLButtonElement>("sendNote").onclick = (ev) => busy(ev.currentTarget as HTMLButtonElement, async () => {
     const body = $<HTMLTextAreaElement>("note").value;
     if (!body.trim()) return;
-    await sendPayload({ v: 1, type: "note", body }, target());
+    // A lone link goes as a link, so the other side opens it.
+    const url = /^(https?|ftp):\/\/\S+$/i.test(body.trim()) ? body.trim() : null;
+    await sendPayload(url ? { v: 1, type: "link", url } : { v: 1, type: "note", body }, target());
     $<HTMLTextAreaElement>("note").value = "";
-    status("Sent.");
+    status(sentTo());
   });
+  $<HTMLTextAreaElement>("note").onkeydown = (ev) => {
+    if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); $("sendNote").click(); }
+  };
+  void ext.tabs.query({ active: true, lastFocusedWindow: true }).then(([tab]) => {
+    if (tab?.title) $("sendTab").title = `Send "${tab.title}"`;
+  }).catch(() => {});
   $<HTMLButtonElement>("sendTab").onclick = (ev) => busy(ev.currentTarget as HTMLButtonElement, async () => {
     const [tab] = await ext.tabs.query({ active: true, lastFocusedWindow: true });
     if (!tab?.url || !/^(https?|ftp|file):/.test(tab.url)) throw new Error("This tab has no shareable URL.");
     const body = $<HTMLTextAreaElement>("note").value.trim();
     await sendPayload({ v: 1, type: "link", url: tab.url, title: tab.title || undefined, ...(body ? { body } : {}) }, target());
     $<HTMLTextAreaElement>("note").value = "";
-    status("Sent.");
+    status(sentTo("Sent this tab"));
   });
   const pick = (input: string) => () => {
     // Firefox closes the popup when the file dialog opens, so pick files in a tab there.

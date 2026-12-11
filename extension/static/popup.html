@@ -1,5 +1,5 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <title>selfpush</title>
@@ -7,34 +7,51 @@
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <div id="setup" class="hidden pad">
-    <p>selfpush is not set up yet<span id="setupReason"></span>.</p>
+  <div id="setup" class="hidden">
+    <div class="brand"><img src="icon.svg" alt=""><span>selfpush</span></div>
+    <p>Finish setting up this browser<span id="setupReason"></span>.</p>
     <button id="openOptions" class="primary">Open settings</button>
   </div>
   <div id="main" class="hidden">
-    <div class="pad">
-      <div class="row head">
-        <strong>selfpush</strong>
-        <select id="target" title="Send to"><option value="">All devices</option></select>
-        <button id="settings" title="Settings" aria-label="Settings">&#9881;</button>
-      </div>
+    <div class="head">
+      <div class="brand"><img src="icon.svg" alt=""><span>selfpush</span></div>
+      <select id="target" title="Send to" aria-label="Send to"><option value="">All devices</option></select>
+      <button id="settings" class="icon-btn" title="Settings" aria-label="Settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      </button>
+    </div>
+    <div class="compose">
       <div id="pairRequests" class="hidden"></div>
       <p id="pairStatus" class="hidden" role="status"></p>
-      <textarea id="note" placeholder="Type a note…"></textarea>
-      <div class="row actions">
-        <button id="sendNote" class="primary">Send note</button>
-        <button id="sendTab">Send this tab</button>
-        <button id="pickFile">Send files…</button>
-        <button id="pickFolder">Send folder…</button>
+      <textarea id="note" placeholder="Type a note or paste a link…" aria-label="Note or link"></textarea>
+      <div class="actions">
+        <button id="sendNote" class="primary">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>
+          Send
+        </button>
+        <button id="sendTab" title="Send the page you're on">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
+          Tab
+        </button>
+        <button id="pickFile" title="Send files">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.4 11.1 12.2 20.3a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg>
+          Files
+        </button>
+        <button id="pickFolder" title="Send a folder">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          Folder
+        </button>
         <input id="file" type="file" multiple class="hidden">
         <input id="folder" type="file" webkitdirectory class="hidden">
       </div>
-      <div id="pending" class="hidden"></div>
+      <div class="kbd">Ctrl+Enter sends</div>
       <div id="progressBox" class="hidden"><progress id="progress" max="1" value="0"></progress><span id="progressText" class="muted"></span></div>
-      <div id="status" class="muted"></div>
+      <p id="status" class="muted" role="status"></p>
+      <div id="pending" class="hidden"></div>
     </div>
+    <div class="section-title">Recent</div>
     <ul id="history"></ul>
-    <p id="empty" class="muted pad hidden">No pushes yet.</p>
+    <p id="empty" class="muted hidden">Nothing yet. Pushes you send and receive show up here.</p>
   </div>
   <script src="popup.js"></script>
 </body>

@@ -1,11 +1,31 @@
-main { max-width: 640px; margin: 24px auto; padding: 0 16px; }
-section { border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 16px; background: var(--card); }
+.top {
+  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between;
+  padding: 12px max(16px, calc(50% - 320px)); background: color-mix(in srgb, var(--bg) 85%, transparent);
+  backdrop-filter: blur(8px); border-bottom: 1px solid var(--border);
+}
+.top .brand { font-size: 18px; }
+.top .brand img { width: 28px; height: 28px; border-radius: 8px; }
+main { max-width: 640px; margin: 20px auto 40px; padding: 0 16px; display: grid; gap: 16px; }
+section { border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; background: var(--surface); box-shadow: var(--shadow); }
+section h2 { display: flex; align-items: center; gap: 10px; font-size: 16px; margin-bottom: 12px; }
+.num {
+  width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 13px;
+}
+.num.done { background: var(--accent); color: var(--accent-fg); }
 section input[type=text] { margin: 4px 0 8px; }
+section .row { margin-top: 8px; }
 .nowrap { flex-wrap: nowrap; }
 .nowrap input { margin: 0 !important; }
-label { display: block; margin-top: 8px; }
-details { margin: 8px 0; }
-#qr { display: block; margin: 8px 0; image-rendering: pixelated; background: #fff; padding: 8px; border-radius: 6px; }
-.devh { margin-top: 16px; }
-#devices { list-style: none; padding: 0; margin: 0; }
-#devices li { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border); }
+label { display: block; margin-top: 10px; }
+details { margin: 10px 0; }
+summary { cursor: pointer; }
+#banner { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--accent-soft); }
+#paired { margin: 0; padding: 12px 14px; border-radius: 12px; background: var(--accent-soft); color: var(--ok); font-weight: 600; }
+#pairInfo { font-size: 15px; }
+#pairBox { margin-top: 12px; padding: 12px; border: 1px dashed var(--border); border-radius: 12px; }
+#qr { display: block; margin: 8px 0; image-rendering: pixelated; background: #fff; padding: 8px; border-radius: 10px; }
+.devh { margin-top: 20px; }
+#devices { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+#devices li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+#devices li button { padding: 4px 12px; font-size: 12px; }
