@@ -1,7 +1,7 @@
 import { Api, HttpError } from "./api.ts";
 import { b64decode, derivePairKey, generatePairKeys, pairCheckCode, pairCommit, sealPairBox } from "./crypto.ts";
 import { ext, IS_FIREFOX } from "./platform.ts";
-import { describe, formatSize, sendFile, sendPayload, type Msg } from "./push.ts";
+import { describe, discardUpload, formatSize, getPendingUploads, sendFiles, sendPayload, type Msg, type Outgoing } from "./push.ts";
 import { thumbUrl } from "./thumbs.ts";
 import { getHistory, getSettings, mutateHistory, type HistoryItem, type Settings } from "./store.ts";
 
@@ -66,36 +66,78 @@ async function init() {
     $<HTMLTextAreaElement>("note").value = "";
     status("Sent.");
   });
-  $("pickFile").onclick = () => {
+  const pick = (input: string) => () => {
     // Firefox closes the popup when the file dialog opens, so pick files in a tab there.
-    if (IS_FIREFOX && !inTab) { void ext.tabs.create({ url: ext.runtime.getURL("popup.html#tab") }); window.close(); return; }
-    $<HTMLInputElement>("file").click();
+    if (IS_FIREFOX && !inTab) { void ext.tabs.create({ url: ext.runtime.getURL(`popup.html#tab&pick=${input}`) }); window.close(); return; }
+    $<HTMLInputElement>(input).click();
   };
-  $<HTMLInputElement>("file").onchange = async () => {
-    const input = $<HTMLInputElement>("file");
-    const file = input.files?.[0];
-    input.value = "";
-    if (!file) return;
-    const box = $("progressBox"), bar = $<HTMLProgressElement>("progress");
-    box.classList.remove("hidden");
-    status(inTab ? `Uploading ${file.name}…` : `Uploading ${file.name}… keep this popup open.`);
-    $<HTMLButtonElement>("pickFile").disabled = true;
-    try {
-      await sendFile(file, target(), (sent, total) => {
-        bar.value = total ? sent / total : 1;
-        $("progressText").textContent = ` ${formatSize(sent)} / ${formatSize(total)}`;
-      });
-      status(`Sent ${file.name}.`);
-    } catch (e) {
-      status(`Upload failed: ${(e as Error).message}`, true);
-    } finally {
-      box.classList.add("hidden");
-      $<HTMLButtonElement>("pickFile").disabled = false;
-    }
-  };
+  $("pickFile").onclick = pick("file");
+  $("pickFolder").onclick = pick("folder");
+  for (const id of ["file", "folder"]) {
+    $<HTMLInputElement>(id).onchange = () => {
+      const input = $<HTMLInputElement>(id);
+      const files = [...(input.files ?? [])].map((file): Outgoing => ({ file, path: file.webkitRelativePath || undefined }));
+      input.value = "";
+      void upload(files);
+    };
+  }
+  const want = locationParams.get("pick");
+  if (inTab && (want === "file" || want === "folder")) status(want === "folder" ? "Pick a folder to send." : "Pick the files to send.");
+  void showPending();
 
   await render();
   ext.storage.onChanged.addListener((c, area) => { if (area === "local" && c.history) void render(); });
+}
+
+async function upload(files: Outgoing[]) {
+  if (!files.length) return;
+  const box = $("progressBox"), bar = $<HTMLProgressElement>("progress");
+  const total = files.reduce((n, f) => n + f.file.size, 0);
+  const sizes = files.map((f) => f.file.size);
+  const buttons = [$<HTMLButtonElement>("pickFile"), $<HTMLButtonElement>("pickFolder")];
+  box.classList.remove("hidden");
+  for (const b of buttons) b.disabled = true;
+  const keepOpen = inTab ? "" : " Keep this popup open.";
+  try {
+    await sendFiles(files, target(), (p) => {
+      const before = sizes.slice(0, p.index).reduce((n, x) => n + x, 0);
+      bar.value = total ? (before + p.sent) / total : 1;
+      const which = p.count > 1 ? `File ${p.index + 1} of ${p.count}: ` : "";
+      status(`${p.resumed ? "Resuming" : "Uploading"} ${which}${p.name}…${keepOpen}`);
+      $("progressText").textContent = ` ${formatSize(before + p.sent)} / ${formatSize(total)}`;
+    });
+    status(files.length > 1 ? `Sent ${files.length} files.` : `Sent ${files[0].file.name}.`);
+  } catch (e) {
+    status(`Upload stopped: ${(e as Error).message}. Pick the same files again to carry on where it stopped.`, true);
+  } finally {
+    box.classList.add("hidden");
+    for (const b of buttons) b.disabled = false;
+    void showPending();
+  }
+}
+
+/** Unfinished uploads: sending the same file again resumes, or they can be dropped here. */
+async function showPending() {
+  const box = $("pending");
+  const list = await getPendingUploads();
+  box.replaceChildren();
+  box.classList.toggle("hidden", !list.length);
+  if (!list.length) return;
+  const head = document.createElement("p");
+  head.className = "muted";
+  head.textContent = list.length > 1 ? `${list.length} uploads did not finish. Send the same files again to resume.` : "An upload did not finish. Send the same file again to resume.";
+  box.append(head);
+  for (const u of list) {
+    const row = document.createElement("div");
+    row.className = "row pending-row";
+    const name = document.createElement("span");
+    name.textContent = `${u.path ?? u.name} · ${formatSize(u.size)}`;
+    const drop = document.createElement("button");
+    drop.textContent = "Discard";
+    drop.onclick = () => busy(drop, async () => { await discardUpload(u); await showPending(); });
+    row.append(name, drop);
+    box.append(row);
+  }
 }
 
 function watchPairing(api: Api, settings: Settings) {

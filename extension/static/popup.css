@@ -32,3 +32,8 @@ body.tab #history { max-height: none; }
 #history li.has-thumb .line { min-height: 48px; }
 #history li.has-thumb .ic { width: 40px; }
 #history img.thumb { display: block; width: 40px; height: 40px; object-fit: cover; border-radius: 6px; }
+
+#pending { margin-top: 8px; }
+#pending p { margin: 4px 0; }
+.pending-row { justify-content: space-between; gap: 8px; }
+.pending-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

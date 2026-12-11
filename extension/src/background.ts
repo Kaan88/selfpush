@@ -1,7 +1,7 @@
 // Background (Chrome: service worker, Firefox: event page).
 import { Api } from "./api.ts";
 import { b64decode, decryptPushAny, keyFromB64, keyId, type FileMeta } from "./crypto.ts";
-import { downloadFile, safeFilename } from "./files.ts";
+import { downloadFile, safePath } from "./files.ts";
 import { ext, IS_FIREFOX } from "./platform.ts";
 import { describe, sendPayload, toItem, type Msg } from "./push.ts";
 import { keyring, publishDeviceKey, receiveKeys } from "./rotation.ts";
@@ -160,8 +160,11 @@ async function receive(pushes: Push[], notify: boolean) {
     });
   }
   if (!notify) return;
+  const groups = new Set<string>();
   for (const it of items) {
     if (it.mine || !it.payload) continue;
+    const group = it.payload.type === "file" ? it.payload.file.group : undefined;
+    if (group && group.count > 1) { groups.add(group.id); continue; }
     const d = describe(it.payload);
     const hint = it.payload.type === "note" ? "Click to copy" : it.payload.type === "link" ? "Click to open" : "Click to save";
     const message = `${d.text.slice(0, 300)}\n${hint}`;
@@ -171,6 +174,24 @@ async function receive(pushes: Push[], notify: boolean) {
       ? { type: "image", iconUrl: ICON, title: d.title, message, imageUrl: image }
       : { type: "basic", iconUrl: ICON, title: d.title, message });
   }
+  for (const id of groups) await notifyGroup(id);
+}
+
+const groupItems = async (id: string) => (await getHistory()).filter((h) => h.payload?.type === "file" && h.payload.file.group?.id === id);
+
+/** One notification per batch of files, updated as more of them arrive. */
+async function notifyGroup(id: string) {
+  const items = await groupItems(id);
+  const first = items[0]?.payload;
+  if (first?.type !== "file" || !first.file.group) return;
+  const count = first.file.group.count;
+  const folder = first.file.path?.split("/")[0];
+  const names = items.map((h) => (h.payload?.type === "file" ? h.payload.file.name : "")).slice(0, 4).join(", ");
+  const got = items.length < count ? `${items.length} of ${count} files so far` : `${count} files`;
+  await ext.notifications.create(`group-${id}`, {
+    type: "basic", iconUrl: ICON, title: folder && first.file.path?.includes("/") ? `Folder ${folder}: ${got}` : got,
+    message: `${names}${items.length > 4 ? ", …" : ""}\nClick to save all`,
+  });
 }
 
 async function removeLocal(id: string) {
@@ -232,7 +253,7 @@ async function saveFile(fileId: string, meta: FileMeta, kid?: string) {
     } else {
       ({ url } = await toOffscreen<{ url: string }>({ to: "offscreen", type: "decrypt", relay: s.relay, token: s.token, key, fileId, meta }));
     }
-    const dlId = await ext.downloads.download({ url, filename: safeFilename(meta.name), saveAs: false, conflictAction: "uniquify" });
+    const dlId = await ext.downloads.download({ url, filename: safePath(meta), saveAs: false, conflictAction: "uniquify" });
     blobUrls.set(dlId, url);
   } catch (e) {
     await ext.notifications.create(`err-${fileId}`, {
@@ -279,6 +300,10 @@ ext.contextMenus.onClicked.addListener((info, tab) => {
 
 ext.notifications.onClicked.addListener((id) => {
   void ext.notifications.clear(id);
+  if (id.startsWith("group-")) {
+    void groupItems(id.slice(6)).then(async (items) => { for (const it of items.reverse()) await act(it.id); });
+    return;
+  }
   if (id === "wrong-key") { void ext.runtime.openOptionsPage(); return; }
   if (id.startsWith("err-")) return;
   void act(id).catch((e) => console.warn("selfpush: act", e));

@@ -24,9 +24,12 @@
       <div class="row actions">
         <button id="sendNote" class="primary">Send note</button>
         <button id="sendTab">Send this tab</button>
-        <button id="pickFile">Send file…</button>
-        <input id="file" type="file" class="hidden">
+        <button id="pickFile">Send files…</button>
+        <button id="pickFolder">Send folder…</button>
+        <input id="file" type="file" multiple class="hidden">
+        <input id="folder" type="file" webkitdirectory class="hidden">
       </div>
+      <div id="pending" class="hidden"></div>
       <div id="progressBox" class="hidden"><progress id="progress" max="1" value="0"></progress><span id="progressText" class="muted"></span></div>
       <div id="status" class="muted"></div>
     </div>

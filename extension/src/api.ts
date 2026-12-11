@@ -95,6 +95,9 @@ export class Api {
   putPart(fileId: string, n: number, data: Uint8Array) {
     return this.req("PUT", `/api/files/${encodeURIComponent(fileId)}/parts/${n}`, data, { "Content-Type": "application/octet-stream" });
   }
+  fileParts(fileId: string) {
+    return this.json<{ size: number; completed: boolean; parts: number[] }>("GET", `/api/files/${encodeURIComponent(fileId)}/parts`);
+  }
   completeFile(fileId: string) { return this.json("POST", `/api/files/${encodeURIComponent(fileId)}/complete`, {}); }
   abortFile(fileId: string) { return this.json("DELETE", `/api/files/${encodeURIComponent(fileId)}`); }
   getFile(fileId: string) { return this.req("GET", `/api/files/${encodeURIComponent(fileId)}`); }
