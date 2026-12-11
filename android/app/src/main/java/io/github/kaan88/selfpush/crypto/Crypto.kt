@@ -24,7 +24,12 @@ data class FileMeta(
     val size: Long,
     val chunkSize: Int,
     val noncePrefix: String,
+    /** Images only: base64 JPEG preview, ≤ 320 px on its longest side and [THUMB_MAX] bytes. */
+    val thumb: String? = null,
 )
+
+const val THUMB_MAX = 24 * 1024
+const val THUMB_SIDE = 320
 
 /** Field order matches the JS objects, so re-encryption is byte-identical to the vectors. */
 @Serializable

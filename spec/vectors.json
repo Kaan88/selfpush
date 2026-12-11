@@ -34,6 +34,22 @@
         }
       },
       "envelope": "wMHCw8TFxsfIycrLe2pRRU1JunzsoI3HEJbKMCUfhh0QwHnTRqZpMExfEdfR87WdUKstbLwienOJo0elrwi2F7fvmjvtSE+3h8hRbWhLqRHLtRXWB7ciLsR7PeUtM8TElWRf6IEUjD+UInyso+Qg1SNqotAjMbBOCZtSi5sCwjUAho6dblaHDjNrdJkG3U3Y9pqk/TAO"
+    },
+    {
+      "ivHex": "c1c2c3c4c5c6c7c8c9cacbcc",
+      "payload": {
+        "v": 1,
+        "type": "file",
+        "file": {
+          "name": "cat.png",
+          "mime": "image/png",
+          "size": 20,
+          "chunkSize": 8,
+          "noncePrefix": "AQIDBAUGBwg=",
+          "thumb": "/9j/4AAQSkZJRgABAQ=="
+        }
+      },
+      "envelope": "wcLDxMXGx8jJysvMDmbf0mUktXyqUuoe3ewSZdvXIHmozOEkUDGSq19Uhhaj6KBChatA9slj/O+OcP+glKq00KbhJq15kz7ITymUJPVq01BVU8WINoUb7DJzhynwtlZHVRmuEHeyOz7TNP/8oLq3hdrl5RORhrxyqvH1wHtznU8ox7uydCCzA+vGXSsZYs/Dx8umm7o/BZwfI3/PtC6iCNGPbHEprkW4PRZjKAgw3dTeqg=="
     }
   ],
   "file": {

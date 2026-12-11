@@ -2,6 +2,7 @@ import { Api, HttpError } from "./api.ts";
 import { b64decode, derivePairKey, generatePairKeys, pairCheckCode, pairCommit, sealPairBox } from "./crypto.ts";
 import { ext, IS_FIREFOX } from "./platform.ts";
 import { describe, formatSize, sendFile, sendPayload, type Msg } from "./push.ts";
+import { thumbUrl } from "./thumbs.ts";
 import { getHistory, getSettings, mutateHistory, type HistoryItem, type Settings } from "./store.ts";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -310,7 +311,15 @@ function renderItem(it: HistoryItem, isOpen: boolean): HTMLLIElement {
 
   const icon = document.createElement("span");
   icon.className = "ic";
-  icon.textContent = p ? ICON[p.type] : "⚠";
+  const preview = p?.type === "file" ? thumbUrl(p.file.thumb) : undefined;
+  if (preview) {
+    const img = document.createElement("img");
+    img.src = preview;
+    img.alt = "";
+    img.className = "thumb";
+    icon.append(img);
+    li.classList.add("has-thumb");
+  } else icon.textContent = p ? ICON[p.type] : "⚠";
   const text = document.createElement("span");
   text.className = "txt";
   text.textContent = line;

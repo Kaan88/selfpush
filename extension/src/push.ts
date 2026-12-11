@@ -2,6 +2,7 @@ import { Api } from "./api.ts";
 import { keyFromB64, sealPayload, type Payload } from "./crypto.ts";
 import { getSettings, mutateHistory, type HistoryItem, type Push } from "./store.ts";
 import { uploadFile } from "./files.ts";
+import { makeThumb } from "./thumbs.ts";
 
 export function toItem(push: Push, myId: string | undefined, payload?: Payload, error?: string): HistoryItem {
   return { id: push.id, created: push.created, sender: push.sender, target: push.target, fileId: push.file_id, mine: push.sender === myId, payload, error };
@@ -22,8 +23,10 @@ export async function sendPayload(payload: Payload, target: string | null, fileI
 
 export async function sendFile(file: File, target: string | null, onProgress?: (sent: number, total: number) => void): Promise<Push> {
   const { api, key } = await ready();
+  const thumb = makeThumb(file);
   const { fileId, meta } = await uploadFile(api, key, file, onProgress);
-  return sendPayload({ v: 1, type: "file", file: meta }, target, fileId);
+  const t = await thumb;
+  return sendPayload({ v: 1, type: "file", file: t ? { ...meta, thumb: t } : meta }, target, fileId);
 }
 
 export function describe(p: Payload | undefined): { title: string; text: string } {

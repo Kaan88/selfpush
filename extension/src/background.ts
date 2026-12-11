@@ -5,6 +5,7 @@ import { downloadFile, safeFilename } from "./files.ts";
 import { ext, IS_FIREFOX } from "./platform.ts";
 import { describe, sendPayload, toItem, type Msg } from "./push.ts";
 import { keyring, publishDeviceKey, receiveKeys } from "./rotation.ts";
+import { thumbUrl } from "./thumbs.ts";
 import { getHistory, getSettings, mutateHistory, clearCredentials, updateSettings, type HistoryItem, type Push, type Settings } from "./store.ts";
 
 const PING_MS = 20_000;
@@ -163,10 +164,12 @@ async function receive(pushes: Push[], notify: boolean) {
     if (it.mine || !it.payload) continue;
     const d = describe(it.payload);
     const hint = it.payload.type === "note" ? "Click to copy" : it.payload.type === "link" ? "Click to open" : "Click to save";
-    await ext.notifications.create(it.id, {
-      type: "basic", iconUrl: ICON, title: d.title,
-      message: `${d.text.slice(0, 300)}\n${hint}`,
-    });
+    const message = `${d.text.slice(0, 300)}\n${hint}`;
+    // Chrome shows a picture in the notification; Firefox only knows "basic".
+    const image = !IS_FIREFOX && it.payload.type === "file" ? thumbUrl(it.payload.file.thumb) : undefined;
+    await ext.notifications.create(it.id, image
+      ? { type: "image", iconUrl: ICON, title: d.title, message, imageUrl: image }
+      : { type: "basic", iconUrl: ICON, title: d.title, message });
   }
 }
 

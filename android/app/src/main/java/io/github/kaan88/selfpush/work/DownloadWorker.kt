@@ -71,9 +71,13 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
         }
 
         app.history.update(pushId) { it.copy(localUri = target.uri.toString()) }
+        val preview = io.github.kaan88.selfpush.data.Thumbs.decode(m.thumb)
         Notifications.show(applicationContext, nid, Notifications.builder(applicationContext, Notifications.CH_PUSH)
             .setContentTitle(m.name)
             .setContentText("Saved to Downloads/selfpush")
+            .apply {
+                if (preview != null) setLargeIcon(preview).setStyle(androidx.core.app.NotificationCompat.BigPictureStyle().bigPicture(preview).bigLargeIcon(null as android.graphics.Bitmap?))
+            }
             .setContentIntent(Notifications.openFile(applicationContext, nid, target.uri, m.mime))
             .setAutoCancel(true)
             .build())

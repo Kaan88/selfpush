@@ -44,7 +44,12 @@ export interface FileMeta {
   size: number;        // plaintext bytes
   chunkSize: number;   // plaintext bytes per chunk (CHUNK_SIZE)
   noncePrefix: string; // base64, 8 bytes
+  thumb?: string;      // images only: base64 JPEG preview, at most 320 px on its longest side and THUMB_MAX bytes
 }
+
+/** Largest preview, in JPEG bytes (≈ 32 KiB of base64, well inside the 64 KiB envelope). */
+export const THUMB_MAX = 24 * 1024;
+export const THUMB_SIDE = 320;
 
 /** envelope = base64(iv[12] || AES-256-GCM(key, iv, utf8(JSON(payload)))), no AAD. */
 export async function sealPayload(key: CryptoKey, payload: Payload, iv = crypto.getRandomValues(new Uint8Array(12))): Promise<string> {

@@ -140,7 +140,9 @@ Key: 32 bytes, AES-256-GCM. All base64 is **standard with padding** unless marke
   - `{v, type:"note", title?, body}`
   - `{v, type:"link", title?, body?, url}`
   - `{v, type:"file", title?, body?, file:{name, mime, size, chunkSize, noncePrefix}}`
-    (`size` = plaintext bytes, `noncePrefix` = base64 of 8 random bytes)
+    (`size` = plaintext bytes, `noncePrefix` = base64 of 8 random bytes). Images may add
+    `thumb`: base64 of a JPEG preview, at most 320 px on its longest side and 24 KiB, which clients
+    show in history and notifications. Clients check it starts like a JPEG and ignore it otherwise.
 - **File chunk i** (0-based, plaintext `chunkSize` = 8 MiB, the last one may be shorter):
   `AES-GCM(key, iv = noncePrefix ‖ uint32be(i), aad = [1 if last else 0])`, output ct‖tag.
   Upload chunk i as part `i+1`. Decrypt streaming: when downloading, split the ciphertext at

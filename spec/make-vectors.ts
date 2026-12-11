@@ -11,6 +11,8 @@ const payloads: { iv: string; payload: Payload }[] = [
   { iv: "a0a1a2a3a4a5a6a7a8a9aaab", payload: { v: 1, type: "note", title: "Hi", body: "Hello, world! 🌍 çğışöü" } },
   { iv: "b0b1b2b3b4b5b6b7b8b9babb", payload: { v: 1, type: "link", url: "https://example.com/a?b=c" } },
   { iv: "c0c1c2c3c4c5c6c7c8c9cacb", payload: { v: 1, type: "file", file: { name: "photo.jpg", mime: "image/jpeg", size: 20, chunkSize: 8, noncePrefix: b64encode(hex("0102030405060708")) } } },
+  // An image with a preview (file.thumb: base64 JPEG). Clients that don't show previews ignore it.
+  { iv: "c1c2c3c4c5c6c7c8c9cacbcc", payload: { v: 1, type: "file", file: { name: "cat.png", mime: "image/png", size: 20, chunkSize: 8, noncePrefix: b64encode(hex("0102030405060708")), thumb: "/9j/4AAQSkZJRgABAQ==" } } },
 ];
 
 const envelopes = [];

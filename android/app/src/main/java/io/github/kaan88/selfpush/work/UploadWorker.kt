@@ -21,6 +21,7 @@ import io.github.kaan88.selfpush.crypto.encryptFile
 import io.github.kaan88.selfpush.crypto.randomBytes
 import io.github.kaan88.selfpush.crypto.sealPayload
 import io.github.kaan88.selfpush.data.HistoryItem
+import io.github.kaan88.selfpush.data.Thumbs
 import io.github.kaan88.selfpush.net.NewPush
 import io.github.kaan88.selfpush.net.UnauthorizedException
 import io.github.kaan88.selfpush.push.Notifications
@@ -79,7 +80,7 @@ class UploadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
             }
             app.api.completeFile(fileId)
             val payload = Payload(type = "file", title = inputData.getString("title"),
-                file = FileMeta(name, mime, size, CHUNK_SIZE, b64encode(prefix)))
+                file = FileMeta(name, mime, size, CHUNK_SIZE, b64encode(prefix), Thumbs.make(file, mime)))
             val push = app.api.createPush(NewPush(target, sealPayload(key, payload), fileId))
             app.history.add(HistoryItem(push.id, push.created, push.sender, true, payload))
             Notifications.cancel(applicationContext, nid)

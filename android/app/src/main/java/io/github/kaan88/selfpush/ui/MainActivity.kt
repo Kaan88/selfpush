@@ -64,7 +64,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,6 +78,7 @@ import com.journeyapps.barcodescanner.ScanOptions
 import io.github.kaan88.selfpush.Account
 import io.github.kaan88.selfpush.App
 import io.github.kaan88.selfpush.KeyRoller
+import io.github.kaan88.selfpush.data.Thumbs
 import io.github.kaan88.selfpush.NeedClientIdException
 import io.github.kaan88.selfpush.crypto.Pairing
 import io.github.kaan88.selfpush.crypto.generateKeyBytes
@@ -355,6 +358,11 @@ private fun HistoryCard(h: HistoryItem) {
                         "link" -> p.url.orEmpty()
                         "file" -> "📄 " + (p.file?.name ?: "file") + (p.file?.size?.let { " (" + android.text.format.Formatter.formatShortFileSize(ctx, it) + ")" } ?: "")
                         else -> p.body.orEmpty()
+                    }
+                    val thumb = remember(h.id) { if (p.type == "file") Thumbs.decode(p.file?.thumb)?.asImageBitmap() else null }
+                    thumb?.let {
+                        Image(it, contentDescription = p.file?.name, contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).clip(MaterialTheme.shapes.medium))
                     }
                     SelectionContainer { Text(main, maxLines = 6, overflow = TextOverflow.Ellipsis) }
                     if (p.type == "link" && !p.body.isNullOrEmpty()) Text(p.body, style = MaterialTheme.typography.bodySmall)
