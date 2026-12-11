@@ -35,15 +35,15 @@ internal fun PairingBanner(onAccept: (PairRequest) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         items(requests, key = { it.id }) { request ->
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Card(shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "New device wants to join: ${request.name}",
+                        "\"${request.name}\" wants to join",
                         Modifier.weight(1f),
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    TextButton({ onAccept(request) }) { Text("Accept") }
+                    TextButton({ onAccept(request) }) { Text("Review") }
                 }
             }
         }

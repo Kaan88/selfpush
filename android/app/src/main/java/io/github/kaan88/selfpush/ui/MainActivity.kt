@@ -15,6 +15,33 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.key
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import io.github.kaan88.selfpush.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,8 +58,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -40,7 +65,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -183,6 +207,51 @@ private fun scanOptions() = ScanOptions()
     .setBeepEnabled(false)
     .setOrientationLocked(false)
 
+/** The app icon: the arrow mark on the red gradient, as on the launcher. */
+@Composable
+internal fun BrandMark(size: Dp) {
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(size * 0.28f))
+            .background(Brush.linearGradient(listOf(Color(0xFFE5484D), Color(0xFFB4232A)))),
+    ) {
+        Image(painterResource(R.drawable.ic_selfpush_foreground), contentDescription = null, modifier = Modifier.fillMaxSize())
+    }
+}
+
+/** A rounded square with an icon in it, used at the start of list rows. */
+@Composable
+private fun IconTile(icon: Int, tint: Color = MaterialTheme.colorScheme.primary, bg: Color = MaterialTheme.colorScheme.primaryContainer) {
+    Box(Modifier.size(44.dp).clip(MaterialTheme.shapes.small).background(bg), contentAlignment = Alignment.Center) {
+        Icon(painterResource(icon), contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 2.dp))
+}
+
+@Composable
+private fun SoftCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content) }
+}
+
+@Composable
+private fun Hero(title: String, text: String, mark: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        mark()
+        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+    }
+}
+
 @Composable
 private fun SetupScreen(onKey: () -> Unit, onMessage: (String) -> Unit) {
     val app = App.instance
@@ -196,38 +265,52 @@ private fun SetupScreen(onKey: () -> Unit, onMessage: (String) -> Unit) {
         try { server = applyPairing(text); onKey() } catch (e: Exception) { onMessage(e.message ?: "invalid code") }
     }
 
-    Column(Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Spacer(Modifier.size(32.dp))
-        Text("selfpush", style = MaterialTheme.typography.headlineLarge)
-        Text("Enter your relay address, or scan the pairing code shown by a device that is already set up (or paste it here).")
-        OutlinedTextField(server, { server = it }, Modifier.fillMaxWidth(), label = { Text("Relay URL or pairing code") }, singleLine = true)
-        OutlinedButton(onClick = { scanner.launch(scanOptions()) }, Modifier.fillMaxWidth()) { Text("Scan pairing code") }
-        if (showClientId) {
-            OutlinedTextField(clientId, { clientId = it }, Modifier.fillMaxWidth(), singleLine = true,
-                label = { Text("OIDC client ID (optional)") },
-                supportingText = { Text("Only if your login provider has no dynamic registration. Redirect URI: io.github.kaan88.selfpush:/oauth") })
-        } else {
-            TextButton(onClick = { showClientId = true }) { Text("Advanced: enter a client ID") }
-        }
-        Button(enabled = !busy && server.isNotBlank(), modifier = Modifier.fillMaxWidth(), onClick = {
-            busy = true
-            scope.launch {
-                try {
-                    var s = server.trim()
-                    if (s.startsWith("selfpush:")) { s = applyPairing(s); server = s; onKey() }
-                    app.store.manualClientId = clientId.trim()
-                    Account.startLogin(ctx, s)
-                } catch (e: NeedClientIdException) {
-                    showClientId = true
-                    onMessage(e.message!!)
-                } catch (e: Exception) {
-                    onMessage("Couldn't start sign-in: ${e.message}")
-                } finally {
-                    busy = false
-                }
+    Column(
+        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Hero("Welcome to selfpush", "Send notes, links and files between your own devices, end-to-end encrypted.") { BrandMark(72.dp) }
+        SoftCard {
+            Text("Connect to your relay", style = MaterialTheme.typography.titleMedium)
+            Text("Enter your relay's address, or scan the pairing code that a device you already set up shows in its settings.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedTextField(server, { server = it }, Modifier.fillMaxWidth(), label = { Text("Relay URL or pairing code") },
+                placeholder = { Text("https://push.example.com") }, singleLine = true, shape = MaterialTheme.shapes.small)
+            if (showClientId) {
+                OutlinedTextField(clientId, { clientId = it }, Modifier.fillMaxWidth(), singleLine = true, shape = MaterialTheme.shapes.small,
+                    label = { Text("OIDC client ID (optional)") },
+                    supportingText = { Text("Only if your login provider has no dynamic registration. Redirect URI: io.github.kaan88.selfpush:/oauth") })
             }
-        }) { Text("Sign in") }
-        if (busy) CircularProgressIndicator()
+            Button(enabled = !busy && server.isNotBlank(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), onClick = {
+                busy = true
+                scope.launch {
+                    try {
+                        var s = server.trim()
+                        if (s.startsWith("selfpush:")) { s = applyPairing(s); server = s; onKey() }
+                        app.store.manualClientId = clientId.trim()
+                        Account.startLogin(ctx, s)
+                    } catch (e: NeedClientIdException) {
+                        showClientId = true
+                        onMessage(e.message!!)
+                    } catch (e: Exception) {
+                        onMessage("Couldn't start sign-in: ${e.message}")
+                    } finally {
+                        busy = false
+                    }
+                }
+            }) {
+                if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                else Text("Sign in")
+            }
+            OutlinedButton(onClick = { scanner.launch(scanOptions()) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Icon(painterResource(R.drawable.ic_camera), null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Scan pairing code")
+            }
+        }
+        if (!showClientId) TextButton(onClick = { showClientId = true }, Modifier.align(Alignment.CenterHorizontally)) {
+            Text("Advanced: enter a client ID")
+        }
     }
 }
 
@@ -239,18 +322,35 @@ private fun KeyScreen(onRequestApproval: () -> Unit, onDone: () -> Unit, onMessa
     val scanner = rememberScanner { text ->
         try { applyPairing(text); onDone() } catch (e: Exception) { onMessage(e.message ?: "invalid code") }
     }
-    Column(Modifier.fillMaxSize().padding(24.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Spacer(Modifier.size(32.dp))
-        Text("Encryption key", style = MaterialTheme.typography.headlineMedium)
-        Text("All your devices share one key. Use a device that is already set up to approve this device or get a pairing code.")
-        Button(onClick = onRequestApproval, Modifier.fillMaxWidth()) { Text("Approve from another device") }
-        OutlinedButton(onClick = { scanner.launch(scanOptions()) }, Modifier.fillMaxWidth()) { Text("Scan pairing code") }
-        OutlinedTextField(paste, { paste = it }, Modifier.fillMaxWidth(), label = { Text("…or paste it") }, singleLine = true)
-        OutlinedButton(enabled = paste.isNotBlank(), onClick = {
-            try { applyPairing(paste); onDone() } catch (e: Exception) { onMessage(e.message ?: "invalid code") }
-        }, modifier = Modifier.fillMaxWidth()) { Text("Use pasted code") }
-        HorizontalDivider()
-        TextButton(onClick = { confirmNew = true }) { Text("This is my first device: create a new key") }
+    fun usePaste() { try { applyPairing(paste); onDone() } catch (e: Exception) { onMessage(e.message ?: "invalid code") } }
+
+    Column(
+        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Hero("Get your encryption key", "All your devices share one key, so only they can read your pushes. Get it from a device you already set up.") {
+            Box(Modifier.size(72.dp).clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.ic_key), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
+            }
+        }
+        SoftCard {
+            Text("Recommended", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Text("Ask a signed-in device to approve this phone. You compare a short code on both screens, and the key is sent encrypted.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = onRequestApproval, Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Approve from another device") }
+        }
+        SoftCard {
+            Text("Or use a pairing code", style = MaterialTheme.typography.titleSmall)
+            OutlinedButton(onClick = { scanner.launch(scanOptions()) }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Icon(painterResource(R.drawable.ic_camera), null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Scan pairing code")
+            }
+            OutlinedTextField(paste, { paste = it }, Modifier.fillMaxWidth(), label = { Text("…or paste it") }, singleLine = true,
+                shape = MaterialTheme.shapes.small,
+                trailingIcon = { TextButton(enabled = paste.isNotBlank(), onClick = ::usePaste) { Text("Use") } })
+        }
+        TextButton(onClick = { confirmNew = true }, Modifier.align(Alignment.CenterHorizontally)) { Text("This is my first device: create a new key") }
     }
     if (confirmNew) AlertDialog(
         onDismissRequest = { confirmNew = false },
@@ -269,11 +369,21 @@ private fun MainScreen(pairing: PairingViewModel, onSignedOut: () -> Unit) {
     var reload by remember { mutableIntStateOf(0) }
     LaunchedEffect(reload) { runCatching { devices = loadDevices() } }
     Scaffold(
-        topBar = { TopAppBar(title = { Text(listOf("selfpush", "Devices", "Settings")[tab]) }) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (tab == 0) { BrandMark(30.dp); Spacer(Modifier.width(12.dp)) }
+                        Text(listOf("selfpush", "Devices", "Settings")[tab], fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+            )
+        },
         bottomBar = {
-            NavigationBar {
-                NavigationBarItem(tab == 0, { tab = 0 }, { Icon(Icons.Filled.Home, null) }, label = { Text("Push") })
-                NavigationBarItem(tab == 1, { tab = 1; reload++ }, { Icon(Icons.Filled.List, null) }, label = { Text("Devices") })
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                NavigationBarItem(tab == 0, { tab = 0 }, { Icon(painterResource(R.drawable.ic_inbox), null) }, label = { Text("Push") })
+                NavigationBarItem(tab == 1, { tab = 1; reload++ }, { Icon(painterResource(R.drawable.ic_devices), null) }, label = { Text("Devices") })
                 NavigationBarItem(tab == 2, { tab = 2 }, { Icon(Icons.Filled.Settings, null) }, label = { Text("Settings") })
             }
         },
@@ -300,8 +410,12 @@ private fun PushTab(devices: List<Device>) {
     var target by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
         scope.launch {
-            try { queueFileUploads(ctx, uris.map { Outgoing(it) }, target) } catch (e: Exception) { Toast.makeText(ctx, e.message, Toast.LENGTH_LONG).show() }
+            try {
+                val n = queueFileUploads(ctx, uris.map { Outgoing(it) }, target)
+                Toast.makeText(ctx, if (n == 1) "Sending 1 file" else "Sending $n files", Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) { Toast.makeText(ctx, e.message, Toast.LENGTH_LONG).show() }
         }
     }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
@@ -316,97 +430,220 @@ private fun PushTab(devices: List<Device>) {
             } catch (e: Exception) { Toast.makeText(ctx, e.message, Toast.LENGTH_LONG).show() }
         }
     }
-
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (wrongKey) item {
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-                Text("A push could not be decrypted: this phone probably has the wrong key. Re-pair it (Settings → Re-pair).",
-                    Modifier.padding(12.dp))
+    fun send() {
+        busy = true
+        scope.launch {
+            try { Account.send(Account.payloadFor(text), target); text = "" } catch (e: Exception) {
+                Toast.makeText(ctx, "Couldn't send: ${e.message}", Toast.LENGTH_LONG).show()
             }
+            busy = false
         }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 80.dp), label = { Text("Note or link") })
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TargetPicker(devices, target, { target = it })
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = { picker.launch(arrayOf("*/*")) }) { Text("📎") }
-                    IconButton(onClick = { folderPicker.launch(null) }) { Text("📁") }
-                    Button(enabled = !busy && text.isNotBlank(), onClick = {
-                        busy = true
-                        scope.launch {
-                            try { Account.send(Account.payloadFor(text), target); text = "" } catch (e: Exception) {
-                                Toast.makeText(ctx, "Couldn't send: ${e.message}", Toast.LENGTH_LONG).show()
-                            }
-                            busy = false
-                        }
-                    }) { Text("Send") }
+    }
+    val sections = remember(history) { historySections(history) }
+
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (wrongKey) item {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer), shape = MaterialTheme.shapes.large) {
+                Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Filled.Warning, null, tint = MaterialTheme.colorScheme.onErrorContainer)
+                    Text("A push could not be decrypted: this phone probably has the wrong key. Pair it again in Settings.",
+                        color = MaterialTheme.colorScheme.onErrorContainer)
                 }
             }
         }
-        item { Text("History", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp)) }
-        if (history.isEmpty()) item { Text("Nothing yet.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        items(history, key = { it.id }) { h -> HistoryCard(h) }
+        item {
+            Card(
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                TextField(
+                    text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 96.dp),
+                    placeholder = { Text("Type a note or paste a link") },
+                    maxLines = 8,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                        disabledContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                        disabledIndicatorColor = Color.Transparent,
+                    ),
+                )
+                Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TargetPicker(devices, target, { target = it }, Modifier.weight(1f, fill = false))
+                    Spacer(Modifier.weight(1f))
+                    if (text.isEmpty()) IconButton(onClick = { pasteClipboard(ctx)?.let { text = it } }) {
+                        Icon(painterResource(R.drawable.ic_copy), "Paste")
+                    }
+                    IconButton(onClick = { picker.launch(arrayOf("*/*")) }) { Icon(painterResource(R.drawable.ic_attach), "Send files") }
+                    IconButton(onClick = { folderPicker.launch(null) }) { Icon(painterResource(R.drawable.ic_folder), "Send a folder") }
+                    FilledIconButton(onClick = ::send, enabled = !busy && text.isNotBlank()) {
+                        if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        else Icon(Icons.AutoMirrored.Filled.Send, "Send")
+                    }
+                }
+            }
+        }
+        if (history.isEmpty()) item { EmptyHistory() }
+        sections.forEach { (title, list) ->
+            item(key = "section-$title") { SectionTitle(title) }
+            items(list, key = { it.id }) { h -> HistoryRow(h) }
+        }
     }
 }
 
+/** Splits history (newest first) into Today, Yesterday and Earlier. */
+private fun historySections(history: List<HistoryItem>): List<Pair<String, List<HistoryItem>>> {
+    val day = 24 * 60 * 60 * 1000L
+    val startOfToday = java.util.Calendar.getInstance().apply {
+        set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+        set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+    }.timeInMillis
+    val groups = history.groupBy {
+        when {
+            it.created >= startOfToday -> "Today"
+            it.created >= startOfToday - day -> "Yesterday"
+            else -> "Earlier"
+        }
+    }
+    return listOf("Today", "Yesterday", "Earlier").mapNotNull { t -> groups[t]?.let { t to it } }
+}
+
 @Composable
-private fun HistoryCard(h: HistoryItem) {
+private fun EmptyHistory() {
+    Column(Modifier.fillMaxWidth().padding(vertical = 40.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        IconTile(R.drawable.ic_inbox)
+        Text("Nothing here yet", style = MaterialTheme.typography.titleMedium)
+        Text("Pushes you send or receive show up here. You can also share to selfpush from any app.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+    }
+}
+
+private fun pasteClipboard(ctx: android.content.Context): String? {
+    val clip = ctx.getSystemService(ClipboardManager::class.java).primaryClip ?: return null
+    if (clip.itemCount == 0) return null
+    return clip.getItemAt(0).coerceToText(ctx)?.toString()?.takeIf { it.isNotBlank() }
+}
+
+@Composable
+private fun HistoryRow(h: HistoryItem) {
     val app = App.instance
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val p = h.payload
-    val who = if (h.outgoing) "Sent" else "From " + (app.handler.deviceName(h.sender) ?: "another device")
+    var menu by remember { mutableStateOf(false) }
+    val who = if (h.outgoing) "You sent" else (app.handler.deviceName(h.sender) ?: "Another device")
     val whenText = DateUtils.getRelativeTimeSpanString(h.created).toString()
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("$who · $whenText", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            when {
-                p == null -> Text("Can't decrypt (wrong key?)", color = MaterialTheme.colorScheme.error)
-                else -> {
-                    p.title?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
-                    val main = when (p.type) {
-                        "link" -> p.url.orEmpty()
-                        "file" -> "📄 " + (p.file?.path ?: p.file?.name ?: "file") + (p.file?.size?.let { " (" + android.text.format.Formatter.formatShortFileSize(ctx, it) + ")" } ?: "")
-                        else -> p.body.orEmpty()
-                    }
-                    val thumb = remember(h.id) { if (p.type == "file") Thumbs.decode(p.file?.thumb)?.asImageBitmap() else null }
-                    thumb?.let {
-                        Image(it, contentDescription = p.file?.name, contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).clip(MaterialTheme.shapes.medium))
-                    }
-                    SelectionContainer { Text(main, maxLines = 6, overflow = TextOverflow.Ellipsis) }
-                    if (p.type == "link" && !p.body.isNullOrEmpty()) Text(p.body, style = MaterialTheme.typography.bodySmall)
-                }
+    val file = p?.file
+
+    val copyText: String? = when {
+        p == null -> null
+        p.type == "note" -> p.body.orEmpty()
+        p.type == "link" -> p.url.orEmpty()
+        else -> null
+    }
+    val openIntent: Intent? = when {
+        p == null -> null
+        p.type == "link" -> Intent(Intent.ACTION_VIEW, Uri.parse(p.url))
+        p.type == "file" && h.localUri != null -> Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(h.localUri), file?.mime ?: "*/*")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        else -> null
+    }
+    val copyAction: (() -> Unit)? = copyText?.let { t -> ({ copy(ctx, t) }) }
+    val openAction: (() -> Unit)? = openIntent?.let { i -> ({ open(ctx, i) }) }
+    val downloadAction: (() -> Unit)? = if (p?.type == "file" && h.localUri == null && !h.outgoing && file != null) ({
+        Toast.makeText(ctx, "Downloading ${file.name}", Toast.LENGTH_SHORT).show()
+        app.scope.launch {
+            runCatching { app.api.push(h.id) }.getOrNull()?.file_id?.let {
+                io.github.kaan88.selfpush.work.DownloadWorker.enqueue(app, h.id, it, file, h.keyId)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (p != null) when (p.type) {
-                    "note" -> TextButton({ copy(ctx, p.body.orEmpty()) }) { Text("Copy") }
-                    "link" -> {
-                        TextButton({ copy(ctx, p.url.orEmpty()) }) { Text("Copy") }
-                        TextButton({ open(ctx, Intent(Intent.ACTION_VIEW, Uri.parse(p.url))) }) { Text("Open") }
-                    }
-                    "file" -> h.localUri?.let { u ->
-                        TextButton({
-                            open(ctx, Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(u), p.file?.mime ?: "*/*")
-                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-                        }) { Text("Open") }
-                    } ?: run {
-                        if (!h.outgoing) TextButton({
-                            p.file?.let { f -> app.scope.launch { runCatching { app.api.push(h.id) }.getOrNull()?.file_id?.let {
-                                io.github.kaan88.selfpush.work.DownloadWorker.enqueue(app, h.id, it, f, h.keyId) } } }
-                        }) { Text("Download") }
+        }
+        Unit
+    }) else null
+    val deleteAction = {
+        scope.launch {
+            try { app.api.deletePush(h.id) } catch (e: io.github.kaan88.selfpush.net.HttpException) { /* already gone */ } catch (e: Exception) {
+                Toast.makeText(ctx, "Couldn't delete: ${e.message}", Toast.LENGTH_LONG).show(); return@launch
+            }
+            app.handler.onDeleted(h.id)
+        }
+        Unit
+    }
+    // Tapping a row does the obvious thing: open a link or a saved file, fetch a file, copy a note.
+    val primary = openAction ?: downloadAction ?: copyAction
+
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().then(if (primary != null) Modifier.clickable(onClick = primary) else Modifier)
+                .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            when {
+                p == null -> IconTile(R.drawable.ic_key, MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.errorContainer)
+                p.type == "link" -> IconTile(R.drawable.ic_link)
+                p.type == "file" -> IconTile(R.drawable.ic_file)
+                else -> IconTile(R.drawable.ic_note)
+            }
+            Column(Modifier.weight(1f).padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                when {
+                    p == null -> Text("Can't decrypt this push (wrong key?)", color = MaterialTheme.colorScheme.error)
+                    else -> {
+                        p.title?.takeIf { it.isNotBlank() }?.let {
+                            Text(it, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                        val main = when (p.type) {
+                            "link" -> p.url.orEmpty()
+                            "file" -> file?.path ?: file?.name ?: "file"
+                            else -> p.body.orEmpty()
+                        }
+                        Text(main, maxLines = if (p.type == "note") 6 else 2, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (p.type == "link") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                        if (p.type == "link" && !p.body.isNullOrEmpty()) {
+                            Text(p.body, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }
+                        val thumb = remember(h.id) { if (p.type == "file") Thumbs.decode(file?.thumb)?.asImageBitmap() else null }
+                        thumb?.let {
+                            Image(it, contentDescription = file?.name, contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 200.dp).clip(MaterialTheme.shapes.medium))
+                        }
                     }
                 }
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = {
-                    scope.launch {
-                        try { app.api.deletePush(h.id) } catch (e: io.github.kaan88.selfpush.net.HttpException) { /* already gone */ } catch (e: Exception) {
-                            Toast.makeText(ctx, "Couldn't delete: ${e.message}", Toast.LENGTH_LONG).show(); return@launch
-                        }
-                        app.handler.onDeleted(h.id)
+                val details = buildList {
+                    add(who); add(whenText)
+                    file?.size?.let { add(android.text.format.Formatter.formatShortFileSize(ctx, it)) }
+                    if (p?.type == "file" && h.localUri != null) add("saved")
+                }
+                Text(details.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    openAction?.let { a ->
+                        DropdownMenuItem(text = { Text("Open") }, leadingIcon = { Icon(painterResource(R.drawable.ic_open), null) },
+                            onClick = { menu = false; a() })
                     }
-                }) { Icon(Icons.Filled.Delete, "Delete") }
+                    copyAction?.let { a ->
+                        DropdownMenuItem(text = { Text("Copy") }, leadingIcon = { Icon(painterResource(R.drawable.ic_copy), null) },
+                            onClick = { menu = false; a() })
+                    }
+                    downloadAction?.let { a ->
+                        DropdownMenuItem(text = { Text("Download") }, leadingIcon = { Icon(painterResource(R.drawable.ic_download), null) },
+                            onClick = { menu = false; a() })
+                    }
+                    DropdownMenuItem(text = { Text("Delete everywhere") }, leadingIcon = { Icon(Icons.Filled.Delete, null) },
+                        onClick = { menu = false; deleteAction() })
+                }
             }
         }
     }
@@ -419,6 +656,13 @@ private fun copy(ctx: android.content.Context, s: String) {
 
 private fun open(ctx: android.content.Context, i: Intent) {
     try { ctx.startActivity(i) } catch (e: Exception) { Toast.makeText(ctx, "No app can open this", Toast.LENGTH_SHORT).show() }
+}
+
+private fun kindLabel(d: Device) = when {
+    d.kind == "android" -> "Android"
+    d.name.contains("(web)") -> "Web"
+    d.kind == "browser" -> "Browser extension"
+    else -> d.kind
 }
 
 @Composable
@@ -452,23 +696,57 @@ private fun DevicesTab(devices: List<Device>, onChanged: () -> Unit, onSignedOut
         }
     }
 
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
+            Text("Every device signed in to your account. Revoke one you lost or no longer use.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+        }
         items(devices, key = { it.id }) { d ->
-            Card(Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(d.name + if (d.id == app.store.deviceId) " (this phone)" else "", style = MaterialTheme.typography.titleSmall)
-                        Text(d.kind + " · added " + DateUtils.getRelativeTimeSpanString(d.created), style = MaterialTheme.typography.bodySmall)
-                        if (d.id in missing) Text("Needs to be paired again after a key change", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            val self = d.id == app.store.deviceId
+            Card(
+                Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Row(Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    IconTile(if (d.kind == "android") R.drawable.ic_phone else R.drawable.ic_computer)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(d.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false))
+                            if (self) Text("This phone", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.primaryContainer)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp))
+                        }
+                        Text(kindLabel(d) + " · added " + DateUtils.getRelativeTimeSpanString(d.created),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (d.id in missing) Text("Needs to be paired again after a key change",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
-                    TextButton({ confirm = d }) { Text("Revoke") }
+                    TextButton({ confirm = d }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                        Text(if (self) "Sign out" else "Revoke")
+                    }
                 }
             }
         }
         item {
-            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionTitle("Encryption key")
+        }
+        item {
+            SoftCard {
+                Text("Rolling a new key means a lost copy of the old one can't read new pushes. Your other devices get the new key automatically.",
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 rollResult?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 OutlinedButton({ confirmRoll = true }, enabled = !rolling, modifier = Modifier.fillMaxWidth()) {
+                    Icon(painterResource(R.drawable.ic_key), null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text(if (rolling) "Rolling a new key…" else "Roll a new key")
                 }
             }
@@ -478,7 +756,7 @@ private fun DevicesTab(devices: List<Device>, onChanged: () -> Unit, onSignedOut
         val self = d.id == app.store.deviceId
         AlertDialog(
             onDismissRequest = { confirm = null },
-            title = { Text("Revoke ${d.name}?") },
+            title = { Text(if (self) "Sign out this phone?" else "Revoke ${d.name}?") },
             text = {
                 Text(if (self) "This phone will be signed out and stop receiving pushes."
                 else "It will be signed out, and your other devices get a new encryption key, so a copy of the old key can't read new pushes.")
@@ -491,7 +769,7 @@ private fun DevicesTab(devices: List<Device>, onChanged: () -> Unit, onSignedOut
                             if (self) { Account.signOut(ctx); onSignedOut() } else { app.api.revoke(d.id); roll("\"${d.name}\" was revoked.") }
                         } catch (e: Exception) { Toast.makeText(ctx, e.message, Toast.LENGTH_LONG).show() }
                     }
-                }) { Text("Revoke") }
+                }) { Text(if (self) "Sign out" else "Revoke") }
             },
             dismissButton = { TextButton({ confirm = null }) { Text("Cancel") } },
         )
@@ -521,38 +799,56 @@ private fun SettingsTab(onSignedOut: () -> Unit) {
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Relay", style = MaterialTheme.typography.titleSmall)
-        Text(store.server.orEmpty(), fontFamily = FontFamily.Monospace)
-
-        Text("Pairing", style = MaterialTheme.typography.titleSmall)
-        Button({ showPairing = true }) { Text("Show pairing code") }
-        OutlinedButton({ rePair = true }) { Text("Re-pair (scan another device's code)") }
-
-        Text("Wake-ups", style = MaterialTheme.typography.titleSmall)
-        val mode = when (store.wakeMode) {
-            "google" -> "Through Google Play services (no Firebase; content stays end-to-end encrypted)"
-            "unifiedpush" -> "UnifiedPush"
-            "direct" -> "Direct connection"
-            else -> "None: the app only catches up when opened"
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionTitle("Relay")
+        SoftCard {
+            Text(store.server.orEmpty(), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
         }
-        Text(mode)
-        store.wakeProblem?.takeIf { store.wakeMode != "google" }?.let {
-            Text("Play services push unavailable ($it). Without Play services, install a UnifiedPush distributor (e.g. ntfy) or turn on the direct connection.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        SectionTitle("Add a device")
+        SoftCard {
+            Text("Show the pairing code to a new device, or approve it when it asks to join.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button({ showPairing = true }, Modifier.fillMaxWidth()) { Text("Show pairing code") }
+            OutlinedButton({ rePair = true }, Modifier.fillMaxWidth()) { Text("Pair again with another device's code") }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Direct connection")
-                Text("Keeps a connection to the relay open in a foreground service. Uses more battery.", style = MaterialTheme.typography.bodySmall)
+
+        SectionTitle("Wake-ups")
+        key(tick) {
+            SoftCard {
+                val mode = when (store.wakeMode) {
+                    "google" -> "Through Google Play services (no Firebase; content stays end-to-end encrypted)"
+                    "unifiedpush" -> "UnifiedPush"
+                    "direct" -> "Direct connection"
+                    else -> "None: the app only catches up when opened"
+                }
+                Text(mode, style = MaterialTheme.typography.bodyMedium)
+                store.wakeProblem?.takeIf { store.wakeMode != "google" }?.let {
+                    Text("Play services push unavailable ($it). Without Play services, install a UnifiedPush distributor (e.g. ntfy) or turn on the direct connection.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Direct connection", style = MaterialTheme.typography.titleSmall)
+                        Text("Keeps a connection to the relay open in a foreground service. Uses more battery.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(direct, { direct = it; Wakeups.setDirect(ctx, it); tick++ })
+                }
+                TextButton({ Wakeups.start(ctx, force = true); Toast.makeText(ctx, "Registering…", Toast.LENGTH_SHORT).show() }) {
+                    Text("Register for wake-ups again")
+                }
             }
-            Switch(direct, { direct = it; Wakeups.setDirect(ctx, it); tick++ })
         }
-        TextButton({ Wakeups.start(ctx, force = true); Toast.makeText(ctx, "Registering…", Toast.LENGTH_SHORT).show() }) { Text("Register for wake-ups again") }
 
-        HorizontalDivider()
-        Button({ scope.launch { Account.signOut(ctx); onSignedOut() } }) { Text("Sign out") }
-        Text("selfpush ${io.github.kaan88.selfpush.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
+        SectionTitle("Account")
+        SoftCard {
+            OutlinedButton({ scope.launch { Account.signOut(ctx); onSignedOut() } }, Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Sign out") }
+        }
+        Text("selfpush ${io.github.kaan88.selfpush.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 16.dp))
     }
 
     if (showPairing) {
@@ -563,7 +859,7 @@ private fun SettingsTab(onSignedOut: () -> Unit) {
             title = { Text("Pairing code") },
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Image(bmp.asImageBitmap(), "Pairing QR code", Modifier.size(260.dp))
+                    Image(bmp.asImageBitmap(), "Pairing QR code", Modifier.size(260.dp).clip(MaterialTheme.shapes.medium))
                     Text("Contains your encryption key. Only show it to your own devices.", style = MaterialTheme.typography.bodySmall)
                     SelectionContainer { Text(uri, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }
                 }
@@ -574,7 +870,7 @@ private fun SettingsTab(onSignedOut: () -> Unit) {
     }
     if (rePair) AlertDialog(
         onDismissRequest = { rePair = false },
-        title = { Text("Re-pair") },
+        title = { Text("Pair again") },
         text = { Text("Replaces this phone's key with the one in another device's pairing code.") },
         confirmButton = { TextButton({ rePair = false; scanner.launch(scanOptions()) }) { Text("Scan") } },
         dismissButton = { TextButton({ rePair = false }) { Text("Cancel") } },
