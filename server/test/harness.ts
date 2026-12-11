@@ -50,6 +50,7 @@ const TEST_HUB = `
       } else if (path === "/api/test/age") {
         sql.exec("UPDATE pushes SET created = created - ?", b.ms);
         sql.exec("UPDATE files SET created = created - ?", b.ms);
+        sql.exec("UPDATE key_boxes SET created = created - ?", b.ms);
       } else if (path === "/api/test/alarm") {
         await this.alarm();
       } else {

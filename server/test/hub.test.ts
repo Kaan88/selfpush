@@ -2,6 +2,9 @@
 import assert from "node:assert/strict";
 import { test as nodeTest } from "node:test";
 import { startRelay, type Relay } from "./harness.ts";
+import {
+  deviceKeyMac, generateDeviceKey, generateKeyBytes, importDeviceKey, keyId, openRotationBox, sealRotationBox, verifyDeviceKeyMac,
+} from "../../spec/crypto.ts";
 
 const DAY = 24 * 3600 * 1000;
 const MiB = 1024 * 1024;
@@ -215,4 +218,60 @@ test("retention: the hourly job deletes expired pushes with their files, and orp
   await relay.alarm();
   await fail(req("GET", `/api/pushes/${fresh.id}`, a), 404);
   s.close();
+});
+
+test("key rotation: devices publish keys, a rotation reaches only the devices it names, revoke drops boxes", async () => {
+  const [a, b, c] = await devices(3, "android");
+  const [sb, sc] = [await relay.socket(b), await relay.socket(c)];
+  const oldKey = generateKeyBytes();
+  const keys = { b: await generateDeviceKey(), c: await generateDeviceKey() };
+  const publish = async (token: string, pub: string, raw = oldKey) =>
+    ok(req("PATCH", "/api/devices/me", token, { deviceKey: { pub, keyId: await keyId(raw), mac: await deviceKeyMac(raw, token, pub) } }));
+
+  await fail(req("PATCH", "/api/devices/me", b, { deviceKey: { pub: "x", keyId: "y", mac: "z" } }), 400, /bad deviceKey/);
+  const notOnCurve = "BA" + "A".repeat(85);
+  await fail(req("PATCH", "/api/devices/me", b, { deviceKey: { pub: notOnCurve, keyId: await keyId(oldKey), mac: "A".repeat(43) } }), 400, /bad deviceKey/);
+  await publish(b, keys.b.pub);
+  await publish(c, keys.c.pub);
+  type Dev = { id: string; keyPub: string | null; keyId: string | null; keyMac: string | null };
+  const list = await ok<Dev[]>(req("GET", "/api/devices", a));
+  const db = list.find((d) => d.id === b)!;
+  assert.equal(list.find((d) => d.id === a)!.keyPub, null, "a device without a key shows null");
+  assert.equal(db.keyId, await keyId(oldKey));
+  assert.ok(await verifyDeviceKeyMac(oldKey, b, db.keyPub!, db.keyMac!));
+
+  // a revokes c, then rolls a new key to b only.
+  await ok(req("DELETE", `/api/devices/${c}`, a));
+  const newKey = generateKeyBytes();
+  const rid = "AAECAwQFBgcICQoLDA0ODw";
+  const box = await sealRotationBox(oldKey, newKey, rid, b, db.keyPub!);
+  const body = { rid, oldKeyId: await keyId(oldKey), newKeyId: await keyId(newKey), boxes: [box] };
+  await fail(req("POST", "/api/keys", a, { ...body, boxes: [] }), 400, /bad rotation/);
+  await fail(req("POST", "/api/keys", a, { ...body, rid: "short" }), 400, /bad rotation/);
+  await fail(req("POST", "/api/keys", a, { ...body, boxes: [{ ...box, device: c }] }), 400, /bad box device/);
+  await fail(req("POST", "/api/keys", a, { ...body, boxes: [box, box] }), 400, /bad box device/);
+  await fail(req("POST", "/api/keys", a, { ...body, boxes: [{ ...box, box: "x" }] }), 400, /bad box/);
+  await ok(req("POST", "/api/keys", a, body), 201);
+  await fail(req("POST", "/api/keys", a, body), 409);
+  assert.deepEqual(await sb.next(), { t: "key" });
+  await assert.rejects(sc.next(300));
+
+  assert.deepEqual(await ok(req("GET", "/api/keys", a)), [], "the sender has no box");
+  const [mine] = await ok<any[]>(req("GET", "/api/keys", b));
+  assert.equal(mine.sender, a);
+  assert.equal(mine.oldKeyId, body.oldKeyId);
+  assert.deepEqual(await openRotationBox(oldKey, await importDeviceKey(keys.b.pkcs8), mine.rid, b, mine.newKeyId, mine), newKey);
+  await ok(req("DELETE", `/api/keys/${rid}`, b));
+  assert.deepEqual(await ok(req("GET", "/api/keys", b)), []);
+
+  // Boxes go with a revoked device, and expire with the retention period.
+  const rid2 = "EBESExQVFhcYGRobHB0eHw";
+  await ok(req("POST", "/api/keys", a, { ...body, rid: rid2, boxes: [await sealRotationBox(oldKey, newKey, rid2, b, db.keyPub!)] }), 201);
+  await relay.age(8 * DAY);
+  await relay.alarm();
+  assert.deepEqual(await ok(req("GET", "/api/keys", b)), []);
+  const rid3 = "ICEiIyQlJicoKSorLC0uLw";
+  await ok(req("POST", "/api/keys", a, { ...body, rid: rid3, boxes: [await sealRotationBox(oldKey, newKey, rid3, b, db.keyPub!)] }), 201);
+  await ok(req("DELETE", `/api/devices/${b}`, a));
+  await ok(req("PATCH", "/api/devices/me", a, { deviceKey: null }));
 });

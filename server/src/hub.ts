@@ -21,7 +21,8 @@ type PairRequest = {
   id: string; name: string; created: number; expires: number; state: PairState; commitment: string;
   approverPub: string | null; newPub: string | null; box: string | null;
 };
-type Wake = { pushId: string } | { t: "pair"; id: string };
+type Wake = { pushId: string } | { t: "pair"; id: string } | { t: "key" };
+type KeyBox = { device: string; epub: string; box: string; mac: string };
 const pairActions = {
   accept: { from: "waiting", to: "accepted", column: "approverPub" },
   reveal: { from: "accepted", to: "revealed", column: "newPub" },
@@ -42,6 +43,12 @@ function pairBytes(value: unknown, size: number): Uint8Array | undefined {
   if (typeof value !== "string" || value.length !== Math.ceil(size * 4 / 3) || !/^[\w-]+$/.test(value)) return;
   const bytes = Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
   if (b64url(bytes) === value) return bytes;
+}
+async function validPub(value: unknown): Promise<boolean> {
+  const bytes = pairBytes(value, 65);
+  if (!bytes || bytes[0] !== 4) return false;
+  try { await crypto.subtle.importKey("raw", bytes, { name: "ECDH", namedCurve: "P-256" }, false, []); return true; }
+  catch { return false; }
 }
 async function sha256(s: string): Promise<string> {
   const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
@@ -74,6 +81,15 @@ export class Hub extends DurableObject<Env> {
     if (!this.sql.exec("SELECT 1 FROM pragma_table_info('devices') WHERE name = 'up_sub'").toArray().length) {
       this.sql.exec("ALTER TABLE devices ADD COLUMN up_sub TEXT");
     }
+    // v3: device key for key rotation (docs/key-rotation.md) and the sealed new keys waiting for each device
+    if (!this.sql.exec("SELECT 1 FROM pragma_table_info('devices') WHERE name = 'key_pub'").toArray().length) {
+      this.sql.exec("ALTER TABLE devices ADD COLUMN key_pub TEXT");
+      this.sql.exec("ALTER TABLE devices ADD COLUMN key_id TEXT");
+      this.sql.exec("ALTER TABLE devices ADD COLUMN key_mac TEXT");
+    }
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS key_boxes (rid TEXT NOT NULL, device TEXT NOT NULL, sender TEXT NOT NULL,
+      created INTEGER NOT NULL, old_key_id TEXT NOT NULL, new_key_id TEXT NOT NULL, epub TEXT NOT NULL, box TEXT NOT NULL,
+      mac TEXT NOT NULL, PRIMARY KEY (rid, device))`);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     ctx.blockConcurrencyWhile(async () => {
       if ((await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + HOUR);
@@ -156,10 +172,17 @@ export class Hub extends DurableObject<Env> {
     // --- devices ---
     if (p[1] === "devices") {
       if (m === "GET" && p.length === 2) {
-        return json(this.sql.exec("SELECT id, name, kind, created FROM devices ORDER BY created").toArray());
+        return json(this.sql.exec("SELECT id, name, kind, created, key_pub AS keyPub, key_id AS keyId, key_mac AS keyMac FROM devices ORDER BY created").toArray());
       }
       if (m === "PATCH" && p[2] === "me") {
-        const b = (await req.json()) as { name?: string; fcmToken?: string | null; webPush?: WebPushSub | null; unifiedPush?: WebPushSub | null };
+        const b = (await req.json()) as {
+          name?: string; fcmToken?: string | null; webPush?: WebPushSub | null; unifiedPush?: WebPushSub | null;
+          deviceKey?: { pub?: string; keyId?: string; mac?: string } | null;
+        };
+        const dk = b.deviceKey;
+        if (dk !== undefined && dk !== null) {
+          if (!(await validPub(dk.pub)) || !pairBytes(dk.keyId, 8) || !pairBytes(dk.mac, 32)) return err(400, "bad deviceKey");
+        }
         if (typeof b.name === "string" && b.name.trim()) this.sql.exec("UPDATE devices SET name = ? WHERE id = ?", b.name.trim().slice(0, 64), dev.id);
         if (b.fcmToken !== undefined) this.sql.exec("UPDATE devices SET fcm_token = ? WHERE id = ?", b.fcmToken, dev.id);
         const wp = b.webPush !== undefined ? b.webPush : b.unifiedPush; // "unifiedPush" = old name
@@ -170,11 +193,15 @@ export class Hub extends DurableObject<Env> {
           }
           this.sql.exec("UPDATE devices SET up_sub = ? WHERE id = ?", up ? JSON.stringify(up) : null, dev.id);
         }
+        if (dk !== undefined) {
+          this.sql.exec("UPDATE devices SET key_pub = ?, key_id = ?, key_mac = ? WHERE id = ?", dk?.pub ?? null, dk?.keyId ?? null, dk?.mac ?? null, dev.id);
+        }
         return json({ ok: true });
       }
       if (m === "DELETE" && p[2]) {
         const id = p[2] === "me" ? dev.id : p[2];
         this.sql.exec("DELETE FROM devices WHERE id = ?", id);
+        this.sql.exec("DELETE FROM key_boxes WHERE device = ?", id);
         for (const ws of this.ctx.getWebSockets(id)) ws.close(4001, "revoked");
         return json({ ok: true });
       }
@@ -199,6 +226,9 @@ export class Hub extends DurableObject<Env> {
         return json({ ok: true });
       }
     }
+
+    // --- key rotation ---
+    if (p[1] === "keys") return this.keys(req, p, m, dev);
 
     // --- files (chunked upload) ---
     if (p[1] === "files") return this.files(req, p, m);
@@ -239,6 +269,45 @@ export class Hub extends DurableObject<Env> {
     this.broadcast({ t: "push", push }, (devId) => devId !== dev.id && (!target || devId === target));
     this.ctx.waitUntil(this.notifyAndroid({ pushId: push.id }, push.sender, push.target));
     return json(push, 201);
+  }
+
+  /**
+   * Key rotation (docs/key-rotation.md). The relay only stores sealed boxes; it can't read the key or forge a box,
+   * because each box is MACed under the old shared key.
+   */
+  private async keys(req: Request, p: string[], m: string, dev: Device): Promise<Response> {
+    if (m === "GET" && p.length === 2) {
+      return json(this.sql.exec(
+        `SELECT rid, sender, created, old_key_id AS oldKeyId, new_key_id AS newKeyId, epub, box, mac
+         FROM key_boxes WHERE device = ? ORDER BY created`, dev.id).toArray());
+    }
+    if (m === "DELETE" && p.length === 3) {
+      this.sql.exec("DELETE FROM key_boxes WHERE rid = ? AND device = ?", p[2], dev.id);
+      return json({ ok: true });
+    }
+    if (m !== "POST" || p.length !== 2) return err(404, "not found");
+    const b = await req.json<{ rid?: string; oldKeyId?: string; newKeyId?: string; boxes?: KeyBox[] }>().catch(() => null);
+    if (!pairBytes(b?.rid, 16) || !pairBytes(b?.oldKeyId, 8) || !pairBytes(b?.newKeyId, 8) || !Array.isArray(b?.boxes) || !b.boxes.length) {
+      return err(400, "bad rotation");
+    }
+    const devices = new Set(this.sql.exec<{ id: string }>("SELECT id FROM devices").toArray().map((d) => d.id));
+    const seen = new Set<string>();
+    for (const x of b.boxes) {
+      if (typeof x?.device !== "string" || !devices.has(x.device) || seen.has(x.device)) return err(400, "bad box device");
+      if (!(await validPub(x.epub)) || !pairBytes(x.box, 60) || !pairBytes(x.mac, 32)) return err(400, "bad box");
+      seen.add(x.device);
+    }
+    if (this.sql.exec("SELECT 1 FROM key_boxes WHERE rid = ?", b.rid!).toArray().length) return err(409, "rotation already exists");
+    const created = Date.now();
+    for (const x of b.boxes) {
+      this.sql.exec(
+        "INSERT INTO key_boxes (rid, device, sender, created, old_key_id, new_key_id, epub, box, mac) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        b.rid!, x.device, dev.id, created, b.oldKeyId!, b.newKeyId!, x.epub, x.box, x.mac,
+      );
+    }
+    this.broadcast({ t: "key" }, (id) => seen.has(id) && id !== dev.id);
+    this.ctx.waitUntil(this.notifyAndroid({ t: "key" }, dev.id));
+    return json({ ok: true }, 201);
   }
 
   private purgePairs(now: number) {
@@ -449,6 +518,7 @@ export class Hub extends DurableObject<Env> {
       now - UPLOAD_GRACE_MS,
     ).toArray();
     for (const { id } of orphans) await this.deleteFile(id);
+    this.sql.exec("DELETE FROM key_boxes WHERE created < ?", now - this.retentionMs);
     await this.ctx.storage.setAlarm(now + HOUR);
   }
 
