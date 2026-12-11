@@ -1,84 +1,23 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
-import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+import { startRelay } from "./harness.ts";
 
 const { approvePairing: v } = JSON.parse(readFileSync(new URL("../../spec/vectors.json", import.meta.url), "utf8"));
 
 test("Hub pairing routes authenticate, enforce transitions and broadcast changes", { timeout: 20_000 }, async () => {
-  const worker = await build({
-    stdin: {
-      resolveDir: fileURLToPath(new URL("..", import.meta.url)),
-      contents: `
-        import relay from "./src/index.ts";
-        import { Hub } from "./src/hub.ts";
-        export default relay;
-        export class TestHub extends Hub {
-          async fetch(req) {
-            const sql = this.ctx.storage.sql;
-            const path = new URL(req.url).pathname;
-            if (path === "/api/test/seed") {
-              for (const token of ["new-fixture", "approver-fixture"]) {
-                const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
-                const hash = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
-                sql.exec("INSERT INTO devices (id, name, kind, token_hash, created) VALUES (?, ?, 'browser', ?, ?)",
-                  token, token, hash, Date.now());
-              }
-              return new Response(null, { status: 204 });
-            }
-            if (path === "/api/test/expire") {
-              sql.exec("UPDATE pairing_requests SET expires = ?", Date.now() - 1);
-              return new Response(null, { status: 204 });
-            }
-            return super.fetch(req);
-          }
-        }`,
-    },
-    bundle: true,
-    format: "esm",
-    external: ["cloudflare:workers"],
-    write: false,
-  });
-  const mf = new Miniflare(convertV4MiniflareOptions({
-    modules: true,
-    script: worker.outputFiles[0].text,
-    compatibilityDate: "2026-11-01",
-    durableObjects: { HUB: { className: "TestHub", useSQLite: true } },
-  }));
+  const relay = await startRelay();
   try {
-    const request = (method: string, path: string, token?: string, body?: object) => mf.dispatchFetch(`http://relay.test${path}`, {
-      method,
-      headers: { ...(token && { Authorization: `Bearer ${token}` }), ...(body && { "Content-Type": "application/json" }) },
-      body: body && JSON.stringify(body),
-    });
+    const request = relay.request;
     const sender = "new-fixture";
     const approver = "approver-fixture";
     const send = (method: string, path = "", body?: object) => request(method, "/api/pair" + path, sender, body);
     const approve = (method: string, path = "", body?: object) => request(method, "/api/pair" + path, approver, body);
-    const socket = async (token: string) => {
-      const response = await mf.dispatchFetch("http://relay.test/ws", {
-        headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": `pb, auth.${token}` },
-      });
-      assert.equal(response.status, 101);
-      const ws = response.webSocket!;
-      ws.accept();
-      return ws;
-    };
-    const nextWake = (ws: Awaited<ReturnType<typeof socket>>) => new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("missing pairing wake")), 2000);
-      ws.addEventListener("message", (event) => {
-        clearTimeout(timer);
-        resolve(JSON.parse(String(event.data)));
-      }, { once: true });
-    });
 
-    const seed = await request("POST", "/api/test/seed");
-    assert.equal(seed.status, 204, await seed.text());
+    await relay.seed([sender, approver]);
     assert.equal((await request("GET", "/api/pair")).status, 401);
-    const sockets = [await socket(sender), await socket(approver)];
-    const wakes = () => Promise.all(sockets.map(nextWake));
+    const sockets = [await relay.socket(sender), await relay.socket(approver)];
+    const wakes = () => Promise.all(sockets.map((s) => s.next()));
     const start = Date.now();
     let wake = wakes();
     const res = await send("POST", "", { commit: v.commit, name: "Fixture browser" });
@@ -121,17 +60,19 @@ test("Hub pairing routes authenticate, enforce transitions and broadcast changes
       assert.equal((await send("POST", "", { commit: v.commit, name: "Fixture browser" })).status, 201);
     }
     assert.equal((await send("POST", "", { commit: v.commit, name: "Fixture browser" })).status, 409);
+    await new Promise((r) => setTimeout(r, 100));
+    for (const s of sockets) s.drain();
     wake = wakes();
     assert.equal((await send("DELETE", path)).status, 200);
     assert.deepEqual(await wake, [event, event]);
     assert.equal((await approve("GET", path)).status, 404);
     const list = await (await approve("GET")).json() as { requests: { id: string }[] };
     assert.equal(list.requests.length, 5);
-    assert.equal((await request("POST", "/api/test/expire")).status, 204);
+    await relay.expirePairs();
     assert.equal((await approve("POST", "/" + list.requests[0].id + "/accept", { pub: v.approverPub })).status, 404);
     assert.deepEqual(await (await approve("GET")).json(), { requests: [] });
     for (const ws of sockets) ws.close();
   } finally {
-    await mf.dispose();
+    await relay.close();
   }
 });
