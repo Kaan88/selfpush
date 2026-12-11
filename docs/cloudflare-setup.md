@@ -133,10 +133,16 @@ The relay also serves a web version of selfpush at its own address,
 Use it on a computer where you can't or don't want to install the extension.
 
 1. Open the relay's address. It connects to that relay by itself.
-2. **Sign in.** With dynamic client registration there's nothing to set up. Otherwise create a
-   public client (no secret, PKCE, scope `openid`) whose redirect URL is the relay's address with
-   a trailing `/`, and enter its client ID under "My login provider needs a client ID".
-   Providers that accept only native-app (loopback) redirects can't be used by the web client.
+2. **Sign in.** The page first tries dynamic client registration. If your provider refuses it, or
+   has none, create a public client (no secret, PKCE, scope `openid`) whose redirect URL is the
+   relay's address with a trailing `/`, and enter its client ID under "My login provider needs a
+   client ID".
+   - **Stalwart:** its dynamic registration accepts only loopback and app redirects, so it
+     refuses the page's `https://` address. Create the client by hand in the web admin: add an
+     OAuth client (a directory entry of type *OAuth client*) with an ID such as `selfpush-web`,
+     the redirect URL `https://selfpush.<you>.workers.dev/` (with the trailing `/`) and no
+     secret. Stalwart allows the page's calls from another origin (CORS) by default.
+   - A provider that accepts only loopback redirects for every client can't be used by the web client.
 3. **Key:** click *Ask to be approved* and approve the browser from your phone or another
    browser after checking that both show the same code, or paste a pairing code.
 

@@ -12,7 +12,8 @@ The relay serves it at `/` (`server/wrangler.jsonc` → `assets`); `npx wrangler
 
 Limits compared with the extension: nothing runs while the tab is closed (it catches up on
 open), there is no clipboard auto-copy or context menu, it can't approve other devices yet,
-and login needs a provider that accepts the page's https redirect. The page is served by your
+and login needs a provider that accepts the page's https redirect (on Stalwart, a client created
+by hand: see `docs/cloudflare-setup.md`, step 8b). The page is served by your
 relay, so the relay is trusted with the code that handles the key.
 
 Type checks run with the extension's (`extension/tsconfig.json` includes `../web/src`).
