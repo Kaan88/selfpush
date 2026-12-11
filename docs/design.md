@@ -91,9 +91,9 @@ parts are 8 MiB.
 5. Fallbacks for phones without Play services: UnifiedPush, or a direct connection. ✅ (untested on device)
 6. **v0.1.0** — new reddish icon, GitHub release with signed APK, Chrome Web Store + Firefox Add-ons. ← waiting for the icon
 7. Daily use for a few weeks; fix what comes up.
-8. **v0.2.0** — Docker relay: same API, Node + SQLite + files on disk, `docker compose up` behind a reverse proxy; one test suite run against both relays. ✅ on a branch, waiting for review (docs/docker-setup.md).
+8. **v0.2.0** — Docker relay: same API, Node + SQLite + files on disk, `docker compose up` behind a reverse proxy; one test suite run against both relays. ✅ (docs/docker-setup.md).
 9. F-Droid merge request (~March 2027, after 3 months of maintenance), listing "Cloudflare or Docker" and how selfpush differs from KDE Connect / LocalSend.
-10. Key rotation when a device is revoked (docs/key-rotation.md), image previews, multi-file and folder sends with resumable uploads, and a web client served by the relay (`web/`). ✅ on branches, waiting for review.
+10. Key rotation when a device is revoked (docs/key-rotation.md), image previews, multi-file and folder sends with resumable uploads, and a web client served by the relay (`web/`). ✅ in v0.2.0.
 
 Later, maybe: **notification mirroring**, showing the phone's notifications in the browser
 (Android NotificationListenerService, encrypted like any push, with a per-app allow-list and

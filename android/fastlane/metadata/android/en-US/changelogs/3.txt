@@ -1,0 +1,1 @@
+Send several files or a whole folder at once, and uploads continue where they stopped. Images show a preview. Revoking a device gives the others a new key. A refreshed look that makes sending easier.
