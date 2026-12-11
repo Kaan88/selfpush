@@ -109,6 +109,36 @@ class VectorsTest {
         assertThrows(IllegalArgumentException::class.java) { parsePairingUri("selfpush://pair?server=x&key=AAEC") }
     }
 
+    @Test fun keyRotation() {
+        val r = v.getValue("keyRotation").jsonObject
+        val newKey = hex(r.str("newKeyHex"))
+        val devicePub = b64urlDecode(r.str("devicePub"))
+        val deviceId = r.str("deviceId")
+        assertEquals(r.str("oldKeyId"), KeyRotation.keyId(key))
+        assertEquals(r.str("newKeyId"), KeyRotation.keyId(newKey))
+        assertArrayEquals(hex(r.str("macKeyHex")), KeyRotation.macKey(key))
+        assertEquals(r.str("keyMac"), KeyRotation.deviceKeyMac(key, deviceId, devicePub))
+        assertEquals(true, KeyRotation.verifyDeviceKeyMac(key, deviceId, devicePub, r.str("keyMac")))
+        assertEquals(false, KeyRotation.verifyDeviceKeyMac(key, "dev-b", devicePub, r.str("keyMac")))
+
+        val eph = java.security.KeyPair(WebPush.publicFromRaw(b64urlDecode(r.str("ephemeralPub"))), WebPush.privateFromScalar(hex(r.str("ephemeralPrivateHex"))))
+        val box = KeyRotation.seal(key, newKey, r.str("rid"), deviceId, devicePub, eph, hex(r.str("ivHex")))
+        assertEquals(KeyRotation.Box(deviceId, r.str("ephemeralPub"), r.str("box"), r.str("mac")), box)
+
+        val priv = WebPush.privateFromScalar(hex(r.str("devicePrivateHex")))
+        assertArrayEquals(newKey, KeyRotation.open(key, priv, r.str("rid"), deviceId, r.str("newKeyId"), box.epub, box.box, box.mac))
+        assertThrows(SecurityException::class.java) { KeyRotation.open(newKey, priv, r.str("rid"), deviceId, r.str("newKeyId"), box.epub, box.box, box.mac) }
+        assertThrows(SecurityException::class.java) { KeyRotation.open(key, priv, r.str("rid"), "dev-b", r.str("newKeyId"), box.epub, box.box, box.mac) }
+    }
+
+    @Test fun keyRotationRoundTrip() {
+        val pair = WebPush.generateKeyPair()
+        val pub = WebPush.rawPublic(pair.public as java.security.interfaces.ECPublicKey)
+        val newKey = generateKeyBytes()
+        val b = KeyRotation.seal(key, newKey, "rid", "me", pub)
+        assertArrayEquals(newKey, KeyRotation.open(key, pair.private, "rid", "me", KeyRotation.keyId(newKey), b.epub, b.box, b.mac))
+    }
+
     @Test fun wrongKey() {
         val e = v["envelopes"]!!.jsonArray[0].jsonObject.str("envelope")
         assertThrows(WrongKeyException::class.java) { openPayload(ByteArray(32), e) }

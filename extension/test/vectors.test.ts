@@ -3,7 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  b64decode, b64encode, b64urlEncode, importKey, openChunk, openPayload, parsePairingUri, pairingUri, sealPayload,
+  b64decode, b64encode, b64urlEncode, deviceKeyMac, importKey, keyId, macKey, openChunk, openPayload, openRotationBox,
+  parsePairingUri, pairingUri, sealPayload, sealRotationBox, verifyDeviceKeyMac,
 } from "../../spec/crypto.ts";
 import { cipherSize, decryptStream } from "../src/files.ts";
 import { derivePairKey, generatePairKeys, openPairBox, pairCheckCode, pairCommit, sealPairBox } from "../src/crypto.ts";
@@ -58,17 +59,18 @@ test("pairing URI parses and round-trips", () => {
   assert.throws(() => parsePairingUri("https://example.com"));
 });
 
+const privateKey = (pub: string, scalar: string) => {
+  const point = Buffer.from(pub, "base64url");
+  return crypto.subtle.importKey("jwk", {
+    kty: "EC", crv: "P-256",
+    x: point.subarray(1, 33).toString("base64url"),
+    y: point.subarray(33).toString("base64url"),
+    d: Buffer.from(scalar, "hex").toString("base64url"),
+  }, { name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
+};
+
 test("approve-to-pair commitment, check code, HKDF and box match the fixture", async () => {
   const p = v.approvePairing;
-  const privateKey = (pub: string, scalar: string) => {
-    const point = Buffer.from(pub, "base64url");
-    return crypto.subtle.importKey("jwk", {
-      kty: "EC", crv: "P-256",
-      x: point.subarray(1, 33).toString("base64url"),
-      y: point.subarray(33).toString("base64url"),
-      d: Buffer.from(scalar, "hex").toString("base64url"),
-    }, { name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
-  };
   assert.equal(await pairCommit(p.newPub), p.commit);
   assert.equal(await pairCheckCode(p.newPub, p.approverPub), p.checkCode);
   const receiver = await derivePairKey(await privateKey(p.newPub, p.newPrivateHex), p.approverPub);
@@ -85,6 +87,40 @@ test("one-time pairing private keys are non-extractable and agree on a box key",
   assert.equal(a.privateKey.extractable, false);
   const box = await sealPairBox(await derivePairKey(a.privateKey, b.pub), "fixture", keyRaw);
   assert.deepEqual(await openPairBox(await derivePairKey(b.privateKey, a.pub), "fixture", box), keyRaw);
+});
+
+test("key rotation: key ids, device key MAC and the rotation box match the fixture", async () => {
+  const r = v.keyRotation;
+  const newRaw = hex(r.newKeyHex);
+  assert.equal(await keyId(keyRaw), r.oldKeyId);
+  assert.equal(await keyId(newRaw), r.newKeyId);
+  assert.deepEqual(await macKey(keyRaw), hex(r.macKeyHex));
+  assert.equal(await deviceKeyMac(keyRaw, r.deviceId, r.devicePub), r.keyMac);
+  assert.equal(await verifyDeviceKeyMac(keyRaw, r.deviceId, r.devicePub, r.keyMac), true);
+  assert.equal(await verifyDeviceKeyMac(keyRaw, "dev-b", r.devicePub, r.keyMac), false);
+  assert.equal(await verifyDeviceKeyMac(newRaw, r.deviceId, r.devicePub, r.keyMac), false);
+
+  const eph = {
+    privateKey: await privateKey(r.ephemeralPub, r.ephemeralPrivateHex),
+    publicKey: await crypto.subtle.importKey("raw", Buffer.from(r.ephemeralPub, "base64url"), { name: "ECDH", namedCurve: "P-256" }, true, []),
+  };
+  const sealed = await sealRotationBox(keyRaw, newRaw, r.rid, r.deviceId, r.devicePub, eph, hex(r.ivHex));
+  assert.deepEqual(sealed, { device: r.deviceId, epub: r.ephemeralPub, box: r.box, mac: r.mac });
+
+  const dev = await privateKey(r.devicePub, r.devicePrivateHex);
+  assert.deepEqual(await openRotationBox(keyRaw, dev, r.rid, r.deviceId, r.newKeyId, sealed), newRaw);
+  // A relay without the old key can't forge or redirect a box.
+  await assert.rejects(openRotationBox(newRaw, dev, r.rid, r.deviceId, r.newKeyId, sealed), /MAC/);
+  await assert.rejects(openRotationBox(keyRaw, dev, r.rid, "dev-b", r.newKeyId, sealed), /MAC/);
+  await assert.rejects(openRotationBox(keyRaw, dev, r.rid, r.deviceId, r.oldKeyId, sealed), /MAC/);
+});
+
+test("rotation boxes round-trip with fresh keys", async () => {
+  const { generateDeviceKey, importDeviceKey } = await import("../../spec/crypto.ts");
+  const d = await generateDeviceKey();
+  const newRaw = crypto.getRandomValues(new Uint8Array(32));
+  const b = await sealRotationBox(keyRaw, newRaw, "rid", "me", d.pub);
+  assert.deepEqual(await openRotationBox(keyRaw, await importDeviceKey(d.pkcs8), "rid", "me", await keyId(newRaw), b), newRaw);
 });
 
 test("cipher size formula", () => {

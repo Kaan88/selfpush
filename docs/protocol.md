@@ -73,9 +73,12 @@ Pairing wakes use `{"t":"pair","id":"<request id>"}` over WebSocket, Web Push an
 
 | Method | Path | Body / result |
 |---|---|---|
-| GET | `/api/devices` | `[{id, name, kind, created}]` |
-| PATCH | `/api/devices/me` | `{name?, webPush?: {endpoint, p256dh, auth}\|null, fcmToken?: string\|null}` (`unifiedPush` is accepted as an old name for `webPush`) |
-| DELETE | `/api/devices/:id` (or `me`) | revoke |
+| GET | `/api/devices` | `[{id, name, kind, created, keyPub, keyId, keyMac}]` (the last three are `null` until the device publishes a device key) |
+| PATCH | `/api/devices/me` | `{name?, webPush?: {endpoint, p256dh, auth}\|null, fcmToken?: string\|null, deviceKey?: {pub, keyId, mac}\|null}` (`unifiedPush` is accepted as an old name for `webPush`; `deviceKey`: [key-rotation.md](key-rotation.md)) |
+| DELETE | `/api/devices/:id` (or `me`) | revoke (also drops new keys waiting for that device) |
+| POST | `/api/keys` | `{rid, oldKeyId, newKeyId, boxes: [{device, epub, box, mac}]}`: a new key sealed for each remaining device (201; `409` if `rid` was used) |
+| GET | `/api/keys` | new keys waiting for this device: `[{rid, sender, created, oldKeyId, newKeyId, epub, box, mac}]`, oldest first |
+| DELETE | `/api/keys/:rid` | this device has taken (or rejected) that key |
 | POST | `/api/pushes` | `{target?: deviceId\|null, envelope, fileId?}` → push (201). `409` if `fileId` is already used by another push (upload each file once per push) |
 | GET | `/api/pushes?since=<ms>` | pushes visible to this device, oldest first, max 500 |
 | GET | `/api/pushes/:id` | one push (used after a phone wake-up) |
@@ -103,7 +106,8 @@ once.
 ## 3. Live updates
 
 - **Browser:** WebSocket to `wss://{relay host}/ws` with subprotocols `["pb", "auth.<token>"]`.
-  Messages are JSON: `{"t":"push","push":{...}}` and `{"t":"delete","id":"..."}`.
+  Messages are JSON: `{"t":"push","push":{...}}`, `{"t":"delete","id":"..."}`, `{"t":"pair","id":"..."}`
+  and `{"t":"key"}` (a new key is waiting: `GET /api/keys`).
   Send the text `ping` every 20 s (the server answers `pong`); this also keeps an MV3
   service worker alive. On close, reconnect with backoff (1 s → 30 s), then catch up with
   `GET /api/pushes?since=<last created>`.
@@ -118,7 +122,8 @@ once.
      `PATCH /api/devices/me {"webPush":{"endpoint","p256dh","auth"}}` (base64url).
   3. The relay sends Web Push (RFC 8291 aes128gcm, RFC 8292 VAPID, `Urgency: high`, so it
      arrives during Doze). The `c2dm.intent.RECEIVE` broadcast carries `rawData`; decrypt it
-     to `{"pushId":"..."}`, fetch `GET /api/pushes/:id`, then decrypt the envelope.
+     to `{"pushId":"..."}`, fetch `GET /api/pushes/:id`, then decrypt the envelope. Other wake-ups
+     are `{"t":"pair","id":"..."}` and `{"t":"key"}` (catch up, opening waiting keys first).
   4. Catch up with `?since=` whenever the app opens.
 
   Working reference: Kaan88/kweb-mail-for-stalwart (`GoogleRegistration.kt`).
@@ -142,6 +147,8 @@ Key: 32 bytes, AES-256-GCM. All base64 is **standard with padding** unless marke
   `chunkSize + 16`.
 - For a file push: upload and complete the file first, then `POST /api/pushes` with
   `fileId` and a `type:"file"` envelope.
+- **Key rotation** (a new key after a device is revoked): [key-rotation.md](key-rotation.md). Clients keep
+  up to 5 earlier keys and try them, newest first, on pushes the current key can't open.
 
 ## 5. Behaviour
 

@@ -1,6 +1,6 @@
 // Generates spec/vectors.json with fixed keys/IVs. Run: node spec/make-vectors.ts
 import { writeFileSync } from "node:fs";
-import { createCipheriv, createECDH, createHash, hkdfSync } from "node:crypto";
+import { createCipheriv, createECDH, createHash, createHmac, hkdfSync } from "node:crypto";
 import { importKey, sealPayload, sealChunk, b64encode, pairingUri, type Payload } from "./crypto.ts";
 
 const hex = (s: string) => Uint8Array.from(s.match(/../g)!.map((h) => parseInt(h, 16)));
@@ -45,6 +45,27 @@ const cipher = createCipheriv("aes-256-gcm", pairKey, iv);
 cipher.setAAD(Buffer.from(id));
 const box = Buffer.concat([iv, cipher.update(keyBytes), cipher.final(), cipher.getAuthTag()]).toString("base64url");
 
+// Key rotation fixture (docs/key-rotation.md), also generated with node:crypto only.
+const z = Buffer.from([0]);
+const newKeyBytes = Buffer.from(hex("202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"));
+const kid = (k: Uint8Array) => createHash("sha256").update("selfpush-key-id").update(k).digest().subarray(0, 8).toString("base64url");
+const oldMac = Buffer.from(hkdfSync("sha256", keyBytes, Buffer.alloc(32), "selfpush-mac-v1", 32));
+const device = createECDH("prime256v1");
+device.setPrivateKey(Buffer.from([3]));
+const eph = createECDH("prime256v1");
+eph.setPrivateKey(Buffer.from([5]));
+const deviceId = "dev-a";
+const rid = Buffer.from("000102030405060708090a0b0c0d0e0f", "hex").toString("base64url");
+const keyMac = createHmac("sha256", oldMac).update(Buffer.concat([Buffer.from("selfpush-device-key-v1"), z, Buffer.from(deviceId), z, device.getPublicKey()])).digest("base64url");
+const wrap = Buffer.from(hkdfSync("sha256", eph.computeSecret(device.getPublicKey()), Buffer.alloc(32), "selfpush-rotate-v1", 32));
+const rIv = Buffer.from("e0e1e2e3e4e5e6e7e8e9eaeb", "hex");
+const rCipher = createCipheriv("aes-256-gcm", wrap, rIv);
+rCipher.setAAD(Buffer.concat([Buffer.from(rid), z, Buffer.from(deviceId)]));
+const rBox = Buffer.concat([rIv, rCipher.update(newKeyBytes), rCipher.final(), rCipher.getAuthTag()]);
+const rMac = createHmac("sha256", oldMac).update(Buffer.concat([
+  Buffer.from("selfpush-rotate-v1"), z, Buffer.from(rid), z, Buffer.from(deviceId), z, Buffer.from(kid(newKeyBytes)), z, eph.getPublicKey(), z, rBox,
+])).digest("base64url");
+
 writeFileSync(new URL("./vectors.json", import.meta.url), JSON.stringify({
   keyHex: "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
   envelopes,
@@ -62,6 +83,23 @@ writeFileSync(new URL("./vectors.json", import.meta.url), JSON.stringify({
     pairKeyHex: pairKey.toString("hex"),
     ivHex: iv.toString("hex"),
     box,
+  },
+  keyRotation: {
+    oldKeyId: kid(keyBytes),
+    newKeyHex: newKeyBytes.toString("hex"),
+    newKeyId: kid(newKeyBytes),
+    macKeyHex: oldMac.toString("hex"),
+    deviceId,
+    devicePrivateHex: device.getPrivateKey().toString("hex").padStart(64, "0"),
+    devicePub: device.getPublicKey().toString("base64url"),
+    keyMac,
+    rid,
+    ephemeralPrivateHex: eph.getPrivateKey().toString("hex").padStart(64, "0"),
+    ephemeralPub: eph.getPublicKey().toString("base64url"),
+    wrapKeyHex: wrap.toString("hex"),
+    ivHex: rIv.toString("hex"),
+    box: rBox.toString("base64url"),
+    mac: rMac,
   },
 }, null, 2) + "\n");
 console.log("wrote spec/vectors.json");
