@@ -26,7 +26,14 @@ data class FileMeta(
     val noncePrefix: String,
     /** Images only: base64 JPEG preview, ≤ 320 px on its longest side and [THUMB_MAX] bytes. */
     val thumb: String? = null,
+    /** Files sent as a folder: relative path with "/" (name is its last part). */
+    val path: String? = null,
+    /** Files sent together: one push per file, all with the same group. */
+    val group: FileGroup? = null,
 )
+
+@Serializable
+data class FileGroup(val id: String, val index: Int, val count: Int)
 
 const val THUMB_MAX = 24 * 1024
 const val THUMB_SIDE = 320

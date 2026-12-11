@@ -45,6 +45,15 @@ export interface FileMeta {
   chunkSize: number;   // plaintext bytes per chunk (CHUNK_SIZE)
   noncePrefix: string; // base64, 8 bytes
   thumb?: string;      // images only: base64 JPEG preview, at most 320 px on its longest side and THUMB_MAX bytes
+  path?: string;       // files sent as a folder: relative path with "/" (e.g. "Photos/2026/a.jpg"); name is its last part
+  group?: FileGroup;   // files sent together: one push per file, all with the same group
+}
+
+/** Several files sent in one go. Receivers may show and notify them as one item. */
+export interface FileGroup {
+  id: string;    // random, base64url, the same for every file of the group
+  index: number; // 0-based position of this file
+  count: number; // number of files in the group
 }
 
 /** Largest preview, in JPEG bytes (≈ 32 KiB of base64, well inside the 64 KiB envelope). */

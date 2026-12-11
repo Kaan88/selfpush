@@ -164,6 +164,26 @@ test("files: chunked upload, missing parts, size mismatch, range download, abort
   await fail(req("POST", `/api/files/${aborted}/complete`, a, {}), 404);
 });
 
+test("files: an interrupted upload lists its parts and resumes", async () => {
+  const [a] = await devices(1);
+  const parts = [bytes(5 * MiB, 1), bytes(5 * MiB, 2), bytes(1000, 3)];
+  const size = parts.reduce((s, p) => s + p.length, 0);
+  const { fileId } = await ok(req("POST", "/api/files", a, { size }), 201);
+  assert.deepEqual(await ok(req("GET", `/api/files/${fileId}/parts`, a)), { size, completed: false, parts: [] });
+  await ok(req("PUT", `/api/files/${fileId}/parts/1`, a, parts[0]));
+  await ok(req("PUT", `/api/files/${fileId}/parts/3`, a, parts[2]));
+  assert.deepEqual(await ok(req("GET", `/api/files/${fileId}/parts`, a)), { size, completed: false, parts: [1, 3] });
+  // Sending a part again (same bytes after re-encrypting) is fine.
+  await ok(req("PUT", `/api/files/${fileId}/parts/1`, a, parts[0]));
+  await ok(req("PUT", `/api/files/${fileId}/parts/2`, a, parts[1]));
+  await ok(req("POST", `/api/files/${fileId}/complete`, a, {}));
+  assert.deepEqual(await ok(req("GET", `/api/files/${fileId}/parts`, a)), { size, completed: true, parts: [] });
+  const got = new Uint8Array(await (await req("GET", `/api/files/${fileId}`, a)).arrayBuffer());
+  assert.equal(got.length, size);
+  assert.deepEqual(got.subarray(5 * MiB, 5 * MiB + 10), parts[1].subarray(0, 10));
+  await fail(req("GET", "/api/files/nope/parts", a), 404);
+});
+
 test("file pushes: need a completed file, one push per file, deleting the push deletes the file", async () => {
   const [a, b] = await devices(2);
   const { fileId: pending } = await ok(req("POST", "/api/files", a, { size: 10 }), 201);

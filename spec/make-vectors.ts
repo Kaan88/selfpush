@@ -13,6 +13,8 @@ const payloads: { iv: string; payload: Payload }[] = [
   { iv: "c0c1c2c3c4c5c6c7c8c9cacb", payload: { v: 1, type: "file", file: { name: "photo.jpg", mime: "image/jpeg", size: 20, chunkSize: 8, noncePrefix: b64encode(hex("0102030405060708")) } } },
   // An image with a preview (file.thumb: base64 JPEG). Clients that don't show previews ignore it.
   { iv: "c1c2c3c4c5c6c7c8c9cacbcc", payload: { v: 1, type: "file", file: { name: "cat.png", mime: "image/png", size: 20, chunkSize: 8, noncePrefix: b64encode(hex("0102030405060708")), thumb: "/9j/4AAQSkZJRgABAQ==" } } },
+  // The second of three files sent as a folder.
+  { iv: "c2c3c4c5c6c7c8c9cacbcccd", payload: { v: 1, type: "file", file: { name: "b.txt", mime: "text/plain", size: 20, chunkSize: 8, noncePrefix: b64encode(hex("0102030405060708")), path: "notes/2026/b.txt", group: { id: "Z3JvdXAtaWQ", index: 1, count: 3 } } } },
 ];
 
 const envelopes = [];

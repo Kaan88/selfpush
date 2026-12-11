@@ -85,6 +85,7 @@ Pairing wakes use `{"t":"pair","id":"<request id>"}` over WebSocket, Web Push an
 | DELETE | `/api/pushes/:id` | deletes the push and its file everywhere (any of the user's devices may delete any push) |
 | POST | `/api/files` | `{size}` (total **ciphertext** bytes) → `{fileId}` |
 | PUT | `/api/files/:id/parts/:n` | raw body = encrypted chunk `n-1` (parts are **1-based**) |
+| GET | `/api/files/:id/parts` | `{size, completed, parts: [n…]}`: the parts an unfinished upload already has, to resume it |
 | POST | `/api/files/:id/complete` | after all parts are uploaded |
 | GET | `/api/files/:id` | ciphertext, `Range` supported |
 | DELETE | `/api/files/:id` | abort an upload (`409` once a push uses the file; delete the push instead) |
@@ -101,7 +102,9 @@ Limits: envelope ≤ 64 KiB (base64 text); file ≤ 4 GiB of ciphertext; each pa
 Ciphertext size of a file with plaintext size `S` and chunk size `C`:
 `S + 16 * ceil(S / C)` (a 0-byte file is one empty chunk of 16 bytes).
 Upload parts in order. Retry a failed part up to 3 times. Up to 3 parts may be in flight at
-once.
+once. When an upload stops (network gone, app closed), keep `fileId` and `noncePrefix` and resume later:
+`GET /api/files/:id/parts`, then encrypt and send only the missing parts (the same key, prefix and index
+give the same ciphertext). The relay deletes an unfinished upload after 24 hours.
 
 ## 3. Live updates
 
@@ -143,6 +146,10 @@ Key: 32 bytes, AES-256-GCM. All base64 is **standard with padding** unless marke
     (`size` = plaintext bytes, `noncePrefix` = base64 of 8 random bytes). Images may add
     `thumb`: base64 of a JPEG preview, at most 320 px on its longest side and 24 KiB, which clients
     show in history and notifications. Clients check it starts like a JPEG and ignore it otherwise.
+    Several files sent together are one push each, all with `group: {id, index, count}` (`id` random
+    base64url, `index` 0-based); receivers may show and notify them as one item. Files from a folder
+    also carry `path`, the relative path with `/` (e.g. `Photos/2026/a.jpg`); receivers save them under
+    that path, after cleaning each part, and never outside their download folder.
 - **File chunk i** (0-based, plaintext `chunkSize` = 8 MiB, the last one may be shorter):
   `AES-GCM(key, iv = noncePrefix ‖ uint32be(i), aad = [1 if last else 0])`, output ct‖tag.
   Upload chunk i as part `i+1`. Decrypt streaming: when downloading, split the ciphertext at

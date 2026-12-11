@@ -50,6 +50,27 @@
         }
       },
       "envelope": "wcLDxMXGx8jJysvMDmbf0mUktXyqUuoe3ewSZdvXIHmozOEkUDGSq19Uhhaj6KBChatA9slj/O+OcP+glKq00KbhJq15kz7ITymUJPVq01BVU8WINoUb7DJzhynwtlZHVRmuEHeyOz7TNP/8oLq3hdrl5RORhrxyqvH1wHtznU8ox7uydCCzA+vGXSsZYs/Dx8umm7o/BZwfI3/PtC6iCNGPbHEprkW4PRZjKAgw3dTeqg=="
+    },
+    {
+      "ivHex": "c2c3c4c5c6c7c8c9cacbcccd",
+      "payload": {
+        "v": 1,
+        "type": "file",
+        "file": {
+          "name": "b.txt",
+          "mime": "text/plain",
+          "size": 20,
+          "chunkSize": 8,
+          "noncePrefix": "AQIDBAUGBwg=",
+          "path": "notes/2026/b.txt",
+          "group": {
+            "id": "Z3JvdXAtaWQ",
+            "index": 1,
+            "count": 3
+          }
+        }
+      },
+      "envelope": "wsPExcbHyMnKy8zNtk/0bu4HN6lLLYUp0wUcLfuidzod2zKJiU9CVU0gJFZU68Q92OGJpbMXb+eI4r7X1+DnpOwS2gAcLQlfHPT7dAYbaWUklzEa1ltkBeh6nFq1v5q9B13JH6+4NmmLu3aDphO0Df9G7q1a3KoPQGEWFuICgT1IXYIBwjlKULI3NYHxCzSigJ1OFpTRqxTwaT0ZilsthLMT37NCvP6LvqjzXE+3JksdsnS5ww/8S5lQG2UH4luzwIwj1NmcL90027RC+UkkRMn7TZVvDIrSkABJsoc="
     }
   ],
   "file": {

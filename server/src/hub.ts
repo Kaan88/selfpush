@@ -462,6 +462,13 @@ export class Hub extends DurableObject<Env> {
       return json({ ok: true, n });
     }
 
+    // GET /api/files/:id/parts: what an interrupted upload already has, so it can send only the rest.
+    if (m === "GET" && p[3] === "parts" && p.length === 4) {
+      const parts = f.completed ? [] : this.sql
+        .exec<{ n: number }>("SELECT n FROM file_parts WHERE file_id = ? ORDER BY n", f.id).toArray().map((x) => x.n);
+      return json({ size: f.size, completed: !!f.completed, parts });
+    }
+
     // POST /api/files/:id/complete
     if (m === "POST" && p[3] === "complete") {
       if (f.completed) return json({ ok: true });
