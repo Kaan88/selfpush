@@ -128,6 +128,26 @@ class Store(context: Context) {
         get() = getSecret("key")?.let { b64urlDecode(it) }
         set(v) = putSecret("key", v?.let { b64urlEncode(it) })
 
+    /** Earlier keys, newest first, to read pushes and files sent before a key rotation. */
+    var oldKeys: List<ByteArray>
+        get() = getSecret("oldKeys")?.split(',')?.filter { it.isNotEmpty() }?.map { b64urlDecode(it) } ?: emptyList()
+        set(v) = putSecret("oldKeys", v.takeIf { it.isNotEmpty() }?.joinToString(",") { b64urlEncode(it) })
+
+    /** The current key first, then the old ones. */
+    val keyring: List<ByteArray> get() = listOfNotNull(key) + oldKeys.filter { o -> key?.contentEquals(o) != true }
+
+    /** This phone's P-256 key for key rotation (docs/key-rotation.md): PKCS#8 private (secret) and raw public. */
+    var deviceKeyPrivate: ByteArray?
+        get() = getSecret("deviceKey")?.let { b64urlDecode(it) }
+        set(v) = putSecret("deviceKey", v?.let { b64urlEncode(it) })
+    var deviceKeyPublic: ByteArray?
+        get() = prefs.getString("deviceKeyPub", null)?.let { b64urlDecode(it) }
+        set(v) = prefs.edit().putString("deviceKeyPub", v?.let { b64urlEncode(it) }).apply()
+    /** "<deviceId>:<keyId>" the relay has the device key MACed under. */
+    var deviceKeyPublished: String?
+        get() = prefs.getString("deviceKeyPublished", null)
+        set(v) = prefs.edit().putString("deviceKeyPublished", v).apply()
+
     fun setWrongKey(v: Boolean) {
         prefs.edit().putBoolean("wrongKey", v).apply()
         _wrongKey.value = v

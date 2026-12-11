@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.core.app.NotificationCompat
 import io.github.kaan88.selfpush.App
+import io.github.kaan88.selfpush.KeyRoller
+import io.github.kaan88.selfpush.crypto.KeyRotation
 import io.github.kaan88.selfpush.crypto.Payload
 import io.github.kaan88.selfpush.crypto.WrongKeyException
 import io.github.kaan88.selfpush.crypto.openPayload
@@ -36,6 +38,8 @@ class PushHandler(private val app: App) {
     /** `GET /api/pushes?since=` loop. Only the newest note/link is copied to the clipboard. */
     suspend fun catchUp() {
         if (app.store.token == null) return
+        // New keys first, so pushes sent after a key rotation decrypt.
+        KeyRoller.sync()
         if (deviceNames.isEmpty()) runCatching { rememberDevices(app.api.devices()) }
         while (true) {
             val list = app.api.pushesSince(app.store.lastSeen)
@@ -57,15 +61,22 @@ class PushHandler(private val app: App) {
         if (push.created > store.lastSeen) store.lastSeen = push.created
         if (app.history.contains(push.id)) return@withLock
         val outgoing = push.sender == store.deviceId
-        val key = store.key ?: return@withLock
-        val payload: Payload? = try {
-            openPayload(key, push.envelope).also { store.setWrongKey(false) }
-        } catch (e: WrongKeyException) {
-            null
-        } catch (e: Exception) {
-            null // malformed JSON from a newer client: keep it in history as undecryptable
+        val ring = store.keyring
+        if (ring.isEmpty()) return@withLock
+        // Current key first, then keys from before a rotation; remember which one opened it (files need the same).
+        var used: ByteArray? = null
+        val payload: Payload? = ring.firstNotNullOfOrNull { k ->
+            try {
+                openPayload(k, push.envelope).also { used = k }
+            } catch (e: WrongKeyException) {
+                null
+            } catch (e: Exception) {
+                null // malformed JSON from a newer client: keep it in history as undecryptable
+            }
         }
-        app.history.add(HistoryItem(push.id, push.created, push.sender, outgoing, payload))
+        if (payload != null) store.setWrongKey(false)
+        val keyId = used?.takeIf { !it.contentEquals(ring[0]) }?.let { KeyRotation.keyId(it) }
+        app.history.add(HistoryItem(push.id, push.created, push.sender, outgoing, payload, keyId = keyId))
         if (outgoing) return@withLock
         if (payload == null) {
             store.setWrongKey(true)
@@ -76,10 +87,10 @@ class PushHandler(private val app: App) {
                     .setContentIntent(Notifications.openApp(app)).setAutoCancel(true).build())
             return@withLock
         }
-        deliver(push, payload, copy)
+        deliver(push, payload, copy, keyId)
     }
 
-    private suspend fun deliver(push: Push, p: Payload, copy: Boolean) {
+    private suspend fun deliver(push: Push, p: Payload, copy: Boolean, keyId: String?) {
         val from = deviceName(push.sender)?.let { "from $it" }
         val nid = Notifications.idFor(push.id)
         when (p.type) {
@@ -96,7 +107,7 @@ class PushHandler(private val app: App) {
             "file" -> {
                 val fileId = push.file_id
                 val meta = p.file
-                if (fileId != null && meta != null) DownloadWorker.enqueue(app, push.id, fileId, meta)
+                if (fileId != null && meta != null) DownloadWorker.enqueue(app, push.id, fileId, meta, keyId)
             }
             else -> notify(nid, p.title ?: "Push", p.body ?: "Unsupported push type \"${p.type}\"", from, false, Notifications.openApp(app))
         }

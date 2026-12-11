@@ -75,6 +75,7 @@ import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import io.github.kaan88.selfpush.Account
 import io.github.kaan88.selfpush.App
+import io.github.kaan88.selfpush.KeyRoller
 import io.github.kaan88.selfpush.NeedClientIdException
 import io.github.kaan88.selfpush.crypto.Pairing
 import io.github.kaan88.selfpush.crypto.generateKeyBytes
@@ -123,6 +124,7 @@ private fun applyPairing(text: String): String = applyPairing(parsePairingUri(te
 internal fun applyPairing(p: Pairing): String {
     val store = App.instance.store
     store.key = p.key
+    store.oldKeys = emptyList()
     store.setWrongKey(false)
     if (store.token == null) store.server = normalizeServer(p.server)
     return p.server
@@ -251,7 +253,7 @@ private fun KeyScreen(onRequestApproval: () -> Unit, onDone: () -> Unit, onMessa
         onDismissRequest = { confirmNew = false },
         title = { Text("Create a new key?") },
         text = { Text("Only do this for your first device. Devices with another key can't read your pushes.") },
-        confirmButton = { TextButton({ app.store.key = generateKeyBytes(); confirmNew = false; onDone() }) { Text("Create") } },
+        confirmButton = { TextButton({ app.store.key = generateKeyBytes(); app.store.oldKeys = emptyList(); confirmNew = false; onDone() }) { Text("Create") } },
         dismissButton = { TextButton({ confirmNew = false }) { Text("Cancel") } },
     )
 }
@@ -373,7 +375,7 @@ private fun HistoryCard(h: HistoryItem) {
                     } ?: run {
                         if (!h.outgoing) TextButton({
                             p.file?.let { f -> app.scope.launch { runCatching { app.api.push(h.id) }.getOrNull()?.file_id?.let {
-                                io.github.kaan88.selfpush.work.DownloadWorker.enqueue(app, h.id, it, f) } } }
+                                io.github.kaan88.selfpush.work.DownloadWorker.enqueue(app, h.id, it, f, h.keyId) } } }
                         }) { Text("Download") }
                     }
                 }
@@ -406,6 +408,31 @@ private fun DevicesTab(devices: List<Device>, onChanged: () -> Unit, onSignedOut
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var confirm by remember { mutableStateOf<Device?>(null) }
+    var confirmRoll by remember { mutableStateOf(false) }
+    var rollResult by remember { mutableStateOf<String?>(null) }
+    var rolling by remember { mutableStateOf(false) }
+    val missing = remember(devices) { KeyRoller.split(devices).second.map { it.id }.toSet() }
+
+    /** Rolls a new key to the remaining devices (docs/key-rotation.md) and says who must pair again. */
+    fun roll(reason: String) {
+        rolling = true
+        scope.launch {
+            rollResult = try {
+                val r = KeyRoller.roll()
+                val names = { l: List<Device> -> l.joinToString { "\"${it.name}\"" } }
+                buildString {
+                    append(reason).append(" New key sent to ").append(if (r.sent.isEmpty()) "no other device" else names(r.sent)).append('.')
+                    if (r.missing.isNotEmpty()) append(" ").append(names(r.missing))
+                        .append(" can't take a new key yet (older app, or not opened since), so pair them again with this phone's pairing code.")
+                }
+            } catch (e: Exception) {
+                "Couldn't roll a new key: ${e.message}. Try again with \"Roll a new key\"."
+            }
+            rolling = false
+            onChanged()
+        }
+    }
+
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items(devices, key = { it.id }) { d ->
             Card(Modifier.fillMaxWidth()) {
@@ -413,23 +440,36 @@ private fun DevicesTab(devices: List<Device>, onChanged: () -> Unit, onSignedOut
                     Column(Modifier.weight(1f)) {
                         Text(d.name + if (d.id == app.store.deviceId) " (this phone)" else "", style = MaterialTheme.typography.titleSmall)
                         Text(d.kind + " · added " + DateUtils.getRelativeTimeSpanString(d.created), style = MaterialTheme.typography.bodySmall)
+                        if (d.id in missing) Text("Needs to be paired again after a key change", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                     TextButton({ confirm = d }) { Text("Revoke") }
                 }
             }
         }
+        item {
+            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                rollResult?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                OutlinedButton({ confirmRoll = true }, enabled = !rolling, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (rolling) "Rolling a new key…" else "Roll a new key")
+                }
+            }
+        }
     }
     confirm?.let { d ->
+        val self = d.id == app.store.deviceId
         AlertDialog(
             onDismissRequest = { confirm = null },
             title = { Text("Revoke ${d.name}?") },
-            text = { Text("It will be signed out and stop receiving pushes.") },
+            text = {
+                Text(if (self) "This phone will be signed out and stop receiving pushes."
+                else "It will be signed out, and your other devices get a new encryption key, so a copy of the old key can't read new pushes.")
+            },
             confirmButton = {
                 TextButton({
                     confirm = null
                     scope.launch {
                         try {
-                            if (d.id == app.store.deviceId) { Account.signOut(ctx); onSignedOut() } else { app.api.revoke(d.id); onChanged() }
+                            if (self) { Account.signOut(ctx); onSignedOut() } else { app.api.revoke(d.id); roll("\"${d.name}\" was revoked.") }
                         } catch (e: Exception) { Toast.makeText(ctx, e.message, Toast.LENGTH_LONG).show() }
                     }
                 }) { Text("Revoke") }
@@ -437,6 +477,13 @@ private fun DevicesTab(devices: List<Device>, onChanged: () -> Unit, onSignedOut
             dismissButton = { TextButton({ confirm = null }) { Text("Cancel") } },
         )
     }
+    if (confirmRoll) AlertDialog(
+        onDismissRequest = { confirmRoll = false },
+        title = { Text("Roll a new key?") },
+        text = { Text("Your other devices get it automatically. Devices with an older app must be paired again.") },
+        confirmButton = { TextButton({ confirmRoll = false; roll("Done.") }) { Text("Roll") } },
+        dismissButton = { TextButton({ confirmRoll = false }) { Text("Cancel") } },
+    )
 }
 
 @Composable

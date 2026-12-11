@@ -22,6 +22,7 @@ object Notifications {
     const val ID_WRONG_KEY = 2
     const val ID_SIGNED_OUT = 3
     const val ID_PAIR = 4
+    const val ID_KEY_ROLLED = 5
 
     fun createChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)

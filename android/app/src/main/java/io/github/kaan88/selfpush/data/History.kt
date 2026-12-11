@@ -19,6 +19,8 @@ data class HistoryItem(
     val payload: Payload? = null,
     /** content:// or file URI of a downloaded file. */
     val localUri: String? = null,
+    /** Id of the key that opened it, when that wasn't the current key (files need the same key). */
+    val keyId: String? = null,
 )
 
 /** Last 50 pushes, newest first, in a JSON file. */

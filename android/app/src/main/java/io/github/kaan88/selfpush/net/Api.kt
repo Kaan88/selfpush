@@ -102,6 +102,17 @@ class Api(private val store: Store) {
 
     suspend fun revoke(id: String) { send("DELETE", "/api/devices/$id", null) }
 
+    // ---- key rotation (docs/key-rotation.md) ----
+    suspend fun setDeviceKey(k: DeviceKey) {
+        val b = buildJsonObject { put("deviceKey", json.encodeToJsonElement(DeviceKey.serializer(), k)) }
+        send("PATCH", "/api/devices/me", b.body())
+    }
+    suspend fun waitingKeys(): List<WaitingKey> = get("/api/keys", ListSerializer(WaitingKey.serializer()))
+    suspend fun deleteWaitingKey(rid: String) { send("DELETE", "/api/keys/$rid", null) }
+    suspend fun postRotation(r: NewRotation) {
+        send("POST", "/api/keys", json.encodeToString(NewRotation.serializer(), r).toRequestBody(JSON_TYPE))
+    }
+
     suspend fun pushesSince(since: Long): List<Push> = get("/api/pushes?since=$since", ListSerializer(Push.serializer()))
     suspend fun push(id: String): Push = get("/api/pushes/$id", Push.serializer())
     suspend fun deletePush(id: String) { send("DELETE", "/api/pushes/$id", null) }

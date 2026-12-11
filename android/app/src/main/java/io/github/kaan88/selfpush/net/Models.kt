@@ -3,7 +3,17 @@ package io.github.kaan88.selfpush.net
 import kotlinx.serialization.Serializable
 
 @Serializable data class RelayConfig(val issuer: String, val retentionDays: Int? = null, val vapidPublicKey: String? = null)
-@Serializable data class Device(val id: String, val name: String, val kind: String, val created: Long = 0)
+@Serializable data class Device(
+    val id: String, val name: String, val kind: String, val created: Long = 0,
+    val keyPub: String? = null, val keyId: String? = null, val keyMac: String? = null,
+)
+@Serializable data class DeviceKey(val pub: String, val keyId: String, val mac: String)
+@Serializable data class KeyBox(val device: String, val epub: String, val box: String, val mac: String)
+@Serializable data class NewRotation(val rid: String, val oldKeyId: String, val newKeyId: String, val boxes: List<KeyBox>)
+@Serializable data class WaitingKey(
+    val rid: String, val sender: String, val created: Long, val oldKeyId: String, val newKeyId: String,
+    val epub: String, val box: String, val mac: String,
+)
 @Serializable data class Registered(val id: String, val token: String)
 @Serializable
 data class Push(

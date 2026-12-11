@@ -78,6 +78,7 @@ class DirectService : Service() {
                         "push" -> m.push?.let { p -> app.scope.launch { runCatching { app.handler.handle(p, copy = true) } } }
                         "delete" -> m.id?.let { app.handler.onDeleted(it) }
                         "pair" -> app.pairingRequests.wakeAsync()
+                        "key" -> app.scope.launch { runCatching { app.handler.catchUp() } }
                     }
                 }
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(1000, null) }

@@ -46,6 +46,11 @@ class UpService : PushService() {
             app.pairingRequests.wakeAsync()
             return
         }
+        if (wake.t == "key") {
+            // A device rolled a new key: catch-up opens it first.
+            app.scope.launch { runCatching { app.handler.catchUp() }.onFailure { FetchWorker.enqueue(app, null) } }
+            return
+        }
         val id = wake.pushId ?: return
         app.scope.launch {
             try {

@@ -48,15 +48,18 @@ class PushMessageReceiver : BroadcastReceiver() {
         thread(name = "selfpush-push") {
             var id: String? = null
             var pair = false
+            var key = false
             try {
                 val plain = GooglePush.decrypt(app, body) ?: return@thread
                 val wake = parseWake(plain)
                 pair = wake.t == "pair"
+                key = wake.t == "key"
                 id = wake.pushId
                 if (pair) app.pairingRequests.signalWake()
                 runBlocking {
                     withTimeout(8_000) {
                         if (pair) app.pairingRequests.refresh(notify = true)
+                        else if (key) app.handler.catchUp() // opens the new key first
                         else id?.let { app.handler.fetchAndHandle(it) }
                     }
                 }

@@ -45,7 +45,10 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
         val app = applicationContext as App
         val fileId = inputData.getString("fileId") ?: return Result.failure()
         val m = meta
-        val key = app.store.key ?: return Result.failure()
+        // A file sent before a key rotation needs the key that sealed its push.
+        val kid = inputData.getString("keyId")
+        val key = (kid?.let { k -> app.store.keyring.firstOrNull { io.github.kaan88.selfpush.crypto.KeyRotation.keyId(it) == k } } ?: app.store.key)
+            ?: return Result.failure()
         try { setForeground(getForegroundInfo()) } catch (e: Exception) { /* background start not allowed: run anyway */ }
 
         var target: Target? = null
@@ -136,9 +139,9 @@ class DownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
     }
 
     companion object {
-        fun enqueue(ctx: Context, pushId: String, fileId: String, meta: FileMeta) {
+        fun enqueue(ctx: Context, pushId: String, fileId: String, meta: FileMeta, keyId: String? = null) {
             val req = OneTimeWorkRequestBuilder<DownloadWorker>()
-                .setInputData(workDataOf("pushId" to pushId, "fileId" to fileId, "meta" to json.encodeToString(FileMeta.serializer(), meta)))
+                .setInputData(workDataOf("pushId" to pushId, "fileId" to fileId, "meta" to json.encodeToString(FileMeta.serializer(), meta), "keyId" to keyId))
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .build()
