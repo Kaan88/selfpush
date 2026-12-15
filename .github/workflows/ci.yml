@@ -17,7 +17,7 @@ concurrency:
 jobs:
   relay:
     runs-on: >-
-      ${{ vars.KWEB_VM_ENABLED == 'true' &&
+      ${{ vars.KWEB_VM_RELAY_LINUX == 'true' &&
           github.actor == 'Kaan88' && github.triggering_actor == 'Kaan88' &&
           ((github.ref_type == 'branch' &&
              (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')) ||
@@ -41,7 +41,7 @@ jobs:
 
   extension:
     runs-on: >-
-      ${{ vars.KWEB_VM_ENABLED == 'true' &&
+      ${{ vars.KWEB_VM_EXTENSION_LINUX == 'true' &&
           github.actor == 'Kaan88' && github.triggering_actor == 'Kaan88' &&
           ((github.ref_type == 'branch' &&
              (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')) ||
