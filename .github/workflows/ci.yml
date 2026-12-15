@@ -20,36 +20,177 @@ jobs:
     defaults:
       run:
         working-directory: server
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: server/package-lock.json
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
+    - name: Claim build or mirror result
+      id: ownership
+      working-directory: .
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        python3 - <<'PY'
+        """Inline before checkout. All identifiers from GitHub or numeric dispatch inputs."""
+        import json, os, time, urllib.request as http, urllib.parse
+        e=os.environ
+        endpoint='https://ci-claim.kweb.ovh/v1'
+        base='https://api.github.com/repos/Kaan88/selfpush/actions/'
+        class Direct(http.HTTPRedirectHandler):
+            def redirect_request(self,*args):return None
+        def request(url, token, body=None):
+            r=http.Request(url,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'},
+                           data=None if body is None else json.dumps(body).encode())
+            with http.build_opener(Direct()).open(r,timeout=15) as response:return json.load(response)
+        def api(path):return request(base+path,e['GH_TOKEN'])
+        def require(value):
+            if not value:raise SystemExit('Cannot verify overflow claim')
+        def current(run):
+            items=api(f'runs/{run}/attempts/1/jobs?per_page=100')
+            require(len(items['jobs'])==items['total_count'])
+            matches=[j for j in items['jobs'] if j['name']==task and j['head_sha']==sha]
+            require(len(matches)==1 and matches[0]['run_id']==run)
+            return matches[0]
+        task=e['GITHUB_JOB']
+        sha=e['GITHUB_SHA']
+        run=int(e['GITHUB_RUN_ID'])
+        vm=bool(e.get('SOURCE_RUN'))
+        source=int(e['SOURCE_RUN']) if vm else run
+        job=current(run)
+        original=current(source) if vm else job
+        require(original['labels']==['ubuntu-latest'] and job['run_attempt']==1)
+        if vm:require(original['id']==int(e['SOURCE_JOB']) and sha==e['SOURCE_SHA'])
+        oidc=request(e['ACTIONS_ID_TOKEN_REQUEST_URL']+'&audience='+urllib.parse.quote(endpoint,safe=''),
+                     e['ACTIONS_ID_TOKEN_REQUEST_TOKEN'])['value']
+        body=dict(job=job['id'],original=original['id'],run=source,sha=sha,task=task)
+        winner=request(endpoint,oidc,body)
+        build=winner==dict(owner='laptop' if vm else 'github',job=job['id'])
+        if not build and vm:
+            require(winner==dict(owner='github',job=original['id']))
+            print('GitHub already owns this build.')
+        elif not build:
+            require(winner['owner']=='laptop' and type(winner['job']) is int)
+            print('Mirroring overflow job',winner['job'],flush=True)
+            for _ in range(390):
+                other=api('jobs/'+str(winner['job']))
+                require(other['id']==winner['job'] and other['run_attempt']==1 and other['head_sha']==sha
+                        and other['name']==task and other['runner_name'].startswith('kweb-linux-'))
+                if other['status']=='completed':
+                    require(other['conclusion']=='success')
+                    break
+                time.sleep(10)
+            else:raise SystemExit('Overflow result timed out')
+        with open(e['GITHUB_OUTPUT'],'a') as out:print('build='+str(build).lower(),file=out)
+        PY
+      if: github.repository == 'Kaan88/selfpush' && github.ref == 'refs/heads/main' && github.ref_type == 'branch' && github.run_attempt == 1 && github.actor == 'Kaan88' && github.triggering_actor == 'Kaan88' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    - uses: actions/checkout@v7
+      if: steps.ownership.outcome == 'skipped' || steps.ownership.outputs.build == 'true'
+    - uses: actions/setup-node@v6
+      with:
+        node-version: 24
+        cache: npm
+        cache-dependency-path: server/package-lock.json
+      if: steps.ownership.outcome == 'skipped' || steps.ownership.outputs.build == 'true'
+    - run: npm ci
+      if: steps.ownership.outcome == 'skipped' || steps.ownership.outputs.build == 'true'
+    - run: npm run typecheck
+      if: steps.ownership.outcome == 'skipped' || steps.ownership.outputs.build == 'true'
+    - run: npm test
+      if: steps.ownership.outcome == 'skipped' || steps.ownership.outputs.build == 'true'
 
   extension:
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: extension
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: extension/package-lock.json
-      - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
-      - run: npm run lint:firefox
-      - name: Build the web client
-        run: node ../web/build.mjs
+    - name: Claim build or mirror result
+      id: ownership
+      working-directory: .
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        python3 - <<'PY'
+        """Inline before checkout. All identifiers from GitHub or numeric dispatch inputs."""
+        import json, os, time, urllib.request as http, urllib.parse
+        e=os.environ
+        endpoint='https://ci-claim.kweb.ovh/v1'
+        base='https://api.github.com/repos/Kaan88/selfpush/actions/'
+        class Direct(http.HTTPRedirectHandler):
+            def redirect_request(self,*args):return None
+        def request(url, token, body=None):
+            r=http.Request(url,headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'},
+                           data=None if body is None else json.dumps(body).encode())
+            with http.build_opener(Direct()).open(r,timeout=15) as response:return json.load(response)
+        def api(path):return request(base+path,e['GH_TOKEN'])
+        def require(value):
+            if not value:raise SystemExit('Cannot verify overflow claim')
+        def current(run):
+            items=api(f'runs/{run}/attempts/1/jobs?per_page=100')
+            require(len(items['jobs'])==items['total_count'])
+            matches=[j for j in items['jobs'] if j['name']==task and j['head_sha']==sha]
+            require(len(matches)==1 and matches[0]['run_id']==run)
+            return matches[0]
+        task=e['GITHUB_JOB']
+        sha=e['GITHUB_SHA']
+        run=int(e['GITHUB_RUN_ID'])
+        vm=bool(e.get('SOURCE_RUN'))
+        source=int(e['SOURCE_RUN']) if vm else run
+        job=current(run)
+        original=current(source) if vm else job
+        require(original['labels']==['ubuntu-latest'] and job['run_attempt']==1)
+        if vm:require(original['id']==int(e['SOURCE_JOB']) and sha==e['SOURCE_SHA'])
+        oidc=request(e['ACTIONS_ID_TOKEN_REQUEST_URL']+'&audience='+urllib.parse.quote(endpoint,safe=''),
+                     e['ACTIONS_ID_TOKEN_REQUEST_TOKEN'])['value']
+        body=dict(job=job['id'],original=original['id'],run=source,sha=sha,task=task)
+        winner=request(endpoint,oidc,body)
+        build=winner==dict(owner='laptop' if vm else 'github',job=job['id'])
+        if not build and vm:
+            require(winner==dict(owner='github',job=original['id']))
+            print('GitHub already owns this build.')
+        elif not build:
+            require(winner['owner']=='laptop' and type(winner['job']) is int)
+            print('Mirroring overflow job',winner['job'],flush=True)
+            for _ in range(390):
+                other=api('jobs/'+str(winner['job']))
+                require(other['id']==winner['job'] and other['run_attempt']==1 and other['head_sha']==sha
+                        and other['name']==task and other['runner_name'].startswith('kweb-linux-'))
+                if other['status']=='completed':
+                    require(other['conclusion']=='success')
+                    break
+                time.sleep(10)
+            else:raise SystemExit('Overflow result timed out')
+        with open(e['GITHUB_OUTPUT'],'a') as out:print('build='+str(build).lower(),file=out)
+        PY
+      if: github.repository == 'Kaan88/selfpush' && github.ref == 'refs/heads/main' && github.ref_type == 'branch' && github.run_attempt == 1 && github.actor == 'Kaan88' && github.triggering_actor == 'Kaan88' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    - uses: actions/checkout@v7
+      if: steps.ownership.outcome == 'skipped' || steps.ownership.outputs.build == 'true'
+    - uses: actions/setup-node@v6
+      with:
+        node-version: 24
+        cache: npm
+        cache-dependency-path: extension/package-lock.json
+      if: steps.ownership.outcome == 'skipped' || steps.ownership.outputs.build == 'true'
+    - run: npm ci
+      if: steps.ownership.outcome == 'skipped' || steps.ownership.outputs.build == 'true'
+    - run: npm run typecheck
+      if: steps.ownership.outcome == 'skipped' || steps.ownership.outputs.build == 'true'
+    - run: npm test
+      if: steps.ownership.outcome == 'skipped' || steps.ownership.outputs.build == 'true'
+    - run: npm run build
+      if: steps.ownership.outcome == 'skipped' || steps.ownership.outputs.build == 'true'
+    - run: npm run lint:firefox
+      if: steps.ownership.outcome == 'skipped' || steps.ownership.outputs.build == 'true'
+    - name: Build the web client
+      run: node ../web/build.mjs
+      if: steps.ownership.outcome == 'skipped' || steps.ownership.outputs.build == 'true'
 
   # Builds the Docker relay's image and checks that it starts, answers and serves the web client.
   docker:
